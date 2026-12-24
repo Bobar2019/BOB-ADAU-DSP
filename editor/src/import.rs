@@ -216,7 +216,7 @@ impl App {
         self.set_status(format!(
             "Imported {name}: {cells} cell(s){report}. Keeping SigmaStudio's parameter addresses \
              (Tools ▸ Compiler; untick for a smaller program if no microcontroller tunes the board). \
-             Save it to keep it as an adau-editor project."
+             Save it to keep it as a BOB-ADAU-DSP project."
         ));
         self.import_report = (!warnings.is_empty()).then_some((name, warnings));
     }
