@@ -363,7 +363,7 @@ fn permission_hint() -> String {
     if cfg!(windows) {
         return WINDOWS_DRIVER_HINT.to_string();
     }
-    "On Linux, install the udev rule shipped with adau-editor (packaging/linux/70-adau-usbi.rules):\n  \
+    "On Linux, install the udev rule shipped with BOB-ADAU-DSP (packaging/linux/70-adau-usbi.rules):\n  \
      sudo install -Dm644 70-adau-usbi.rules /etc/udev/rules.d/70-adau-usbi.rules\n  \
      sudo udevadm control --reload && sudo udevadm trigger\n\
      then re-plug the device. See docs/FLASHING.md."
@@ -372,8 +372,8 @@ fn permission_hint() -> String {
 
 /// Windows: the USBi is visible but neither SigmaStudio's driver (used directly) nor WinUSB is
 /// bound to it.
-pub const WINDOWS_DRIVER_HINT: &str = "The USBi has no driver adau-editor can use. With SigmaStudio \
-     installed, plug the USBi in once with SigmaStudio running (adau-editor then uses its driver \
+pub const WINDOWS_DRIVER_HINT: &str = "The USBi has no driver BOB-ADAU-DSP can use. With SigmaStudio \
+     installed, plug the USBi in once with SigmaStudio running (BOB-ADAU-DSP then uses its driver \
      directly); without it, use Device > USBi Driver > Use WinUSB. See \"Windows setup\" in \
      docs/FLASHING.md.";
 

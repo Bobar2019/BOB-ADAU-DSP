@@ -1363,20 +1363,21 @@ impl App {
         let all_winusb = plugged && st.devices.iter().all(usb_driver::Bound::is_winusb);
         let all_vendor = plugged && st.devices.iter().all(usb_driver::Bound::is_vendor);
         if all_vendor {
-            ui.weak("adau-editor uses SigmaStudio's driver directly: no switch needed.");
+            ui.weak("BOB-ADAU-DSP uses SigmaStudio's driver directly: no switch needed.");
         }
         // Something other than SigmaStudio's driver is bound (WinUSB, or none at all).
         let not_vendor = st.devices.iter().any(|d| !d.is_vendor());
         let busy = self.flash.is_some() || self.live_job.is_some() || self.meter_job.is_some();
         ui.separator();
         let winusb_tip = if st.vendor.is_some() {
-            "Not needed while SigmaStudio's driver is bound: adau-editor already uses it directly, and \
+            "Not needed while SigmaStudio's driver is bound: BOB-ADAU-DSP already uses it directly, \
+             and \
              SigmaStudio keeps working. Bind Windows' own WinUSB driver only as a fallback; SigmaStudio \
              then can't use the USBi until you switch back. Needs administrator rights (Windows asks). \
              Applies to the USB port the USBi is plugged into."
         } else {
             "SigmaStudio's driver isn't installed: bind Windows' own WinUSB driver to the USBi so \
-             adau-editor can open it. Needs administrator rights (Windows asks). Applies to the USB \
+             BOB-ADAU-DSP can open it. Needs administrator rights (Windows asks). Applies to the USB \
              port the USBi is plugged into."
         };
         let winusb = ui
@@ -1384,7 +1385,8 @@ impl App {
             .on_hover_text(winusb_tip);
         let vendor_tip = match &st.vendor {
             Some(v) => format!(
-                "Bind SigmaStudio's driver ({v}) to the USBi again: SigmaStudio and adau-editor can both \
+                "Bind SigmaStudio's driver ({v}) to the USBi again: SigmaStudio and BOB-ADAU-DSP can \
+                 both \
                  use it (one at a time). Needs administrator rights (Windows asks)."
             ),
             None if plugged => "SigmaStudio's USBi driver isn't installed on this PC.".into(),

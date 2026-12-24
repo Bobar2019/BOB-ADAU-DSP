@@ -431,7 +431,7 @@ impl App {
         }
         let Kind::Cell(class) = &n.kind else { return None };
         Some(format!(
-            "{class} is a native block this version of adau-editor can't read (saved by a newer \
+            "{class} is a native block this version of BOB-ADAU-DSP can't read (saved by a newer \
              version?). It can't be compiled here; its settings are kept unchanged when you save."
         ))
     }
