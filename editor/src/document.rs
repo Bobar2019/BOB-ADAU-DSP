@@ -741,7 +741,7 @@ impl App {
     /// Keep the window title in sync with the document name + unsaved marker.
     pub(crate) fn update_title(&mut self, ctx: &egui::Context) {
         let title =
-            format!("{}{} — adau-editor", if self.title_dirty() { "• " } else { "" }, self.doc_name());
+            format!("{}{} — BOB-ADAU-DSP", if self.title_dirty() { "• " } else { "" }, self.doc_name());
         if title != self.title_shown {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title_shown = title;
