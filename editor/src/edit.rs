@@ -382,7 +382,7 @@ impl App {
             ui.close();
             self.shortcuts_open = true;
         }
-        if ui.button("About adau-editor").clicked() {
+        if ui.button("About BOB-ADAU-DSP").clicked() {
             ui.close();
             self.about_info = self.about_rows();
             self.about_open = true;
@@ -427,13 +427,13 @@ impl App {
 
     pub(crate) fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.about_open;
-        egui::Window::new("About adau-editor")
+        egui::Window::new("About BOB-ADAU-DSP")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.heading(format!("adau-editor {}", env!("CARGO_PKG_VERSION")));
+                ui.heading(format!("BOB-ADAU-DSP {}", env!("CARGO_PKG_VERSION")));
                 ui.label(
                     "Schematic editor, compiler and flasher for the Analog Devices ADAU1701 (Sigma100) DSP.",
                 );
