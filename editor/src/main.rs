@@ -90,7 +90,7 @@ fn main() -> eframe::Result<()> {
         // app exists. eframe's default `run_and_return` keeps its (thread-local) winit event loop,
         // so a second `run_native` in the same process is allowed. Retry once without MSAA.
         Err(e) if !started.load(Ordering::SeqCst) && is_gl_setup_error(&e) => {
-            eprintln!("adau-editor: graphics setup with 4x MSAA failed ({e}); retrying without MSAA");
+            eprintln!("BOB-ADAU-DSP: graphics setup with 4x MSAA failed ({e}); retrying without MSAA");
             run(0, open, started)
         }
         r => r,
@@ -117,13 +117,13 @@ fn run(
     started: Arc<std::sync::atomic::AtomicBool>,
 ) -> eframe::Result<()> {
     let mut viewport =
-        egui::ViewportBuilder::default().with_inner_size([1200.0, 800.0]).with_app_id("adau-editor");
+        egui::ViewportBuilder::default().with_inner_size([1200.0, 800.0]).with_app_id("bob-adau-dsp");
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(icon);
     }
     let opts = eframe::NativeOptions { viewport, multisampling, ..Default::default() };
     eframe::run_native(
-        "adau-editor",
+        "BOB-ADAU-DSP",
         opts,
         Box::new(move |cc| {
             started.store(true, std::sync::atomic::Ordering::SeqCst);
