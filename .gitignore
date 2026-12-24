@@ -2,5 +2,6 @@
 /engine/target
 **/target/
 **/*.rs.bk
+.DS_Store
 /.claude/worktrees/
 /target-split
