@@ -127,6 +127,8 @@ fn run(
         opts,
         Box::new(move |cc| {
             started.store(true, std::sync::atomic::Ordering::SeqCst);
+            // Dark by default (the hard-coded colours are tuned for it); View ▸ Dark Mode switches it.
+            cc.egui_ctx.set_theme(if load_dark_mode() { egui::Theme::Dark } else { egui::Theme::Light });
             // Keep egui 0.31's compact control density (0.32+ defaults to roomier buttons); the
             // toolbox, Favorites and fader strips are laid out around it.
             cc.egui_ctx.all_styles_mut(|s| {
@@ -227,6 +229,8 @@ struct App {
     show_unsupported: bool,
     /// Properties panel collapsed to its right-edge strip (persisted in `ui.txt`).
     props_hidden: bool,
+    /// Dark colour theme (default: on; View ▸ Dark Mode; persisted in `ui.txt`).
+    dark_mode: bool,
     /// Unit delay fields are shown in (double-click a delay label to switch; persisted in `ui.txt`).
     delay_unit: properties::DelayUnit,
     /// Response plots show their phase panel (the "Show phase" checkbox; persisted in `ui.txt`).
@@ -460,6 +464,7 @@ impl App {
             favorites: load_favorites(),
             show_unsupported: load_show_unsupported(),
             props_hidden: load_props_hidden(),
+            dark_mode: load_dark_mode(),
             delay_unit: load_delay_unit(),
             show_phase: load_show_phase(),
             reveal: None,
