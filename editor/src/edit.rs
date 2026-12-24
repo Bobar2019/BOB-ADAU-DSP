@@ -368,6 +368,16 @@ impl App {
             ui.close();
             self.zoom_cmd = Some(1.0);
         }
+        let mut dark = self.dark_mode;
+        if ui
+            .checkbox(&mut dark, "Dark Mode")
+            .on_hover_text("Dark colour theme (on by default). Turn off for the light theme.")
+            .changed()
+        {
+            ui.close();
+            ui.ctx().set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+            self.set_dark_mode(dark);
+        }
         ui.separator();
         let label = if self.props_hidden { "Show Properties Panel" } else { "Hide Properties Panel" };
         let sc = ui.ctx().format_shortcut(&SC_TOGGLE_PROPS);

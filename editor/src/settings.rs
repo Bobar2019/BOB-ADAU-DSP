@@ -24,6 +24,7 @@ pub(crate) fn ui_prefs_path() -> Option<std::path::PathBuf> {
 
 const SHOW_UNSUPPORTED_KEY: &str = "toolbox.show_unsupported";
 const PROPS_HIDDEN_KEY: &str = "properties.hidden";
+const DARK_MODE_KEY: &str = "ui.dark_mode";
 const DELAY_UNIT_KEY: &str = "properties.delay_unit";
 const SHOW_PHASE_KEY: &str = "properties.show_phase";
 
@@ -156,6 +157,11 @@ pub(crate) fn load_show_unsupported() -> bool {
 /// Whether the Properties panel is collapsed to its edge strip (default: shown).
 pub(crate) fn load_props_hidden() -> bool {
     load_ui_flag(PROPS_HIDDEN_KEY)
+}
+
+/// Whether the dark colour theme is on (default: yes).
+pub(crate) fn load_dark_mode() -> bool {
+    load_ui_value(DARK_MODE_KEY).map(|v| v == "1").unwrap_or(true)
 }
 
 /// The unit delays are shown in (default: milliseconds).
@@ -335,6 +341,14 @@ impl App {
         self.props_hidden = hidden;
         if let Err(e) = save_ui_flag(PROPS_HIDDEN_KEY, hidden) {
             self.set_status(format!("Couldn't save panel preference: {e}"));
+        }
+    }
+
+    /// Switch the dark colour theme and remember the choice.
+    pub(crate) fn set_dark_mode(&mut self, on: bool) {
+        self.dark_mode = on;
+        if let Err(e) = save_ui_flag(DARK_MODE_KEY, on) {
+            self.set_status(format!("Couldn't save theme preference: {e}"));
         }
     }
 
