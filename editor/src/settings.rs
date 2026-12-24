@@ -25,6 +25,7 @@ pub(crate) fn ui_prefs_path() -> Option<std::path::PathBuf> {
 const SHOW_UNSUPPORTED_KEY: &str = "toolbox.show_unsupported";
 const PROPS_HIDDEN_KEY: &str = "properties.hidden";
 const DARK_MODE_KEY: &str = "ui.dark_mode";
+const UI_HELP_FR_KEY: &str = "ui.help_fr";
 const DELAY_UNIT_KEY: &str = "properties.delay_unit";
 const SHOW_PHASE_KEY: &str = "properties.show_phase";
 
@@ -162,6 +163,16 @@ pub(crate) fn load_props_hidden() -> bool {
 /// Whether the dark colour theme is on (default: yes).
 pub(crate) fn load_dark_mode() -> bool {
     load_ui_value(DARK_MODE_KEY).map(|v| v == "1").unwrap_or(true)
+}
+
+/// Whether toolbox cell tooltips show the French layer (default: off).
+pub(crate) fn load_help_fr() -> bool {
+    load_ui_flag(UI_HELP_FR_KEY)
+}
+
+/// Set the French tooltip preference in `ui.txt`, keeping the other keys.
+pub(crate) fn save_help_fr(on: bool) -> std::io::Result<()> {
+    save_ui_flag(UI_HELP_FR_KEY, on)
 }
 
 /// The unit delays are shown in (default: milliseconds).

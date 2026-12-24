@@ -388,6 +388,18 @@ impl App {
     }
 
     pub(crate) fn help_menu(&mut self, ui: &mut egui::Ui) {
+        let mut fr = self.help_fr;
+        if ui
+            .checkbox(&mut fr, "Show French tooltips")
+            .on_hover_text(
+                "Add French descriptions to toolbox cell tooltips (a separate line below the English \
+                 description).",
+            )
+            .changed()
+        {
+            self.set_help_fr(fr);
+        }
+        ui.separator();
         if ui.button("Keyboard & Mouse Shortcuts").clicked() {
             ui.close();
             self.shortcuts_open = true;

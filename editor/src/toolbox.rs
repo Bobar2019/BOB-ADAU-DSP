@@ -953,6 +953,18 @@ pub(crate) fn tool_leaf(
         let mut hover = format!("{}\n{}\n{}", e.title, e.class, e.path.join(" › "));
         if let Some(p) = e.preset {
             hover = format!("{}\n\n{hover}", sigma100::native::PRESETS[p].help());
+        } else {
+            // Catalog cells: append the engine's English description, then the optional French layer.
+            if let Some(desc) = sigma100::params::schema(&e.class).and_then(|s| s.description.as_deref()) {
+                if !desc.is_empty() {
+                    hover = format!("{hover}\n\n{desc}");
+                }
+            }
+            if help::is_enabled() {
+                if let Some(fr) = help::fr_for(&e.class) {
+                    hover = format!("{hover}\n\n---\n\n{fr}");
+                }
+            }
         }
         let mut text = egui::RichText::new(label);
         if let Some(note) = e.note() {

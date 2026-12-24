@@ -31,6 +31,7 @@ mod file_dialog;
 mod fuzz_tests;
 mod group;
 mod hardware_panel;
+mod help;
 mod history;
 mod import;
 mod monitor;
@@ -231,6 +232,9 @@ struct App {
     props_hidden: bool,
     /// Dark colour theme (default: on; View ▸ Dark Mode; persisted in `ui.txt`).
     dark_mode: bool,
+    /// French tooltip layer on catalog cell tooltips (Help ▸ Show French tooltips; persisted in
+    /// `ui.txt`).
+    help_fr: bool,
     /// Unit delay fields are shown in (double-click a delay label to switch; persisted in `ui.txt`).
     delay_unit: properties::DelayUnit,
     /// Response plots show their phase panel (the "Show phase" checkbox; persisted in `ui.txt`).
@@ -465,6 +469,7 @@ impl App {
             show_unsupported: load_show_unsupported(),
             props_hidden: load_props_hidden(),
             dark_mode: load_dark_mode(),
+            help_fr: settings::load_help_fr(),
             delay_unit: load_delay_unit(),
             show_phase: load_show_phase(),
             reveal: None,
@@ -594,6 +599,14 @@ impl App {
         }
         self.status_shown = msg.clone();
         self.status = msg;
+    }
+
+    /// Turn the French toolbox tooltip layer on or off and remember the choice.
+    pub(crate) fn set_help_fr(&mut self, on: bool) {
+        self.help_fr = on;
+        if let Err(e) = settings::save_help_fr(on) {
+            self.set_status(format!("Couldn't save tooltip preference: {e}"));
+        }
     }
 
     /// The program for the current schematic, built by the project's compiler (Tools ▸ Compiler).
