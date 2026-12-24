@@ -604,6 +604,7 @@ impl App {
     /// Turn the French toolbox tooltip layer on or off and remember the choice.
     pub(crate) fn set_help_fr(&mut self, on: bool) {
         self.help_fr = on;
+        help::set_enabled(on);
         if let Err(e) = settings::save_help_fr(on) {
             self.set_status(format!("Couldn't save tooltip preference: {e}"));
         }

@@ -915,17 +915,34 @@ pub(crate) fn build_tree(catalog: &[CatEntry], show: impl Fn(&CatEntry) -> bool)
 /// A toolbox entry: a button that is also a drag source carrying a `Spawn` payload.
 /// Returns true on click (adds near the centre of the view).
 pub(crate) fn tool_item(ui: &mut egui::Ui, label: &str, spawn: Spawn, hover: Option<&str>) -> bool {
-    tool_item_rich(ui, egui::RichText::new(label), spawn, hover)
+    tool_item_rich(ui, egui::RichText::new(label), spawn, hover, None)
 }
 
-fn tool_item_rich(ui: &mut egui::Ui, label: egui::RichText, spawn: Spawn, hover: Option<&str>) -> bool {
+/// `fr` is the optional French description, drawn below a `---` separator in a lighter grey; the
+/// full text (English hover + separator + French) is what Space copies.
+fn tool_item_rich(
+    ui: &mut egui::Ui,
+    label: egui::RichText,
+    spawn: Spawn,
+    hover: Option<&str>,
+    fr: Option<&str>,
+) -> bool {
     let mut resp = ui.add(egui::Button::new(label).wrap().sense(Sense::click_and_drag()));
     if let Some(h) = hover {
         let rect = resp.rect;
         resp = resp.on_hover_ui(|ui| {
             ui.set_max_width(ui.spacing().tooltip_width);
             ui.add(egui::Label::new(h));
-            help::remember_visible_tooltip(ui.ctx(), rect, h);
+            if let Some(fr) = fr {
+                ui.add(egui::Label::new(egui::RichText::new("---").color(ui.visuals().weak_text_color())));
+                let grey = if ui.visuals().dark_mode { 190 } else { 120 };
+                ui.add(egui::Label::new(egui::RichText::new(fr).color(Color32::from_gray(grey))));
+            }
+            let full = match fr {
+                Some(fr) => format!("{h}\n\n---\n\n{fr}"),
+                None => h.to_owned(),
+            };
+            help::remember_visible_tooltip(ui.ctx(), rect, &full);
         });
     }
     if resp.dragged() || resp.drag_started() {
@@ -956,27 +973,31 @@ pub(crate) fn tool_leaf(
             *toggle = Some(e.key());
         }
         let mut hover = format!("{}\n{}\n{}", e.title, e.class, e.path.join(" › "));
-        if let Some(p) = e.preset {
+        let fr_key = if let Some(p) = e.preset {
             hover = format!("{}\n\n{hover}", sigma100::native::PRESETS[p].help());
+            format!("native:{}", sigma100::native::PRESETS[p].label)
         } else {
-            // Catalog cells: append the engine's English description, then the optional French layer.
+            // Catalog cells: append the engine's English description.
             if let Some(desc) = sigma100::params::schema(&e.class).and_then(|s| s.description.as_deref()) {
                 if !desc.is_empty() {
                     hover = format!("{hover}\n\n{desc}");
                 }
             }
-            if help::is_enabled() {
-                if let Some(fr) = help::fr_for(&e.class) {
-                    hover = format!("{hover}\n\n---\n\n{fr}");
-                }
+            match e.family {
+                Some(id) => format!("family:{id}"),
+                None => e.class.clone(),
             }
-        }
+        };
         let mut text = egui::RichText::new(label);
         if let Some(note) = e.note() {
             hover = format!("{note}\n\n{hover}");
             text = text.color(Color32::from_gray(115)).italics();
         }
-        if tool_item_rich(ui, text, e.spawn(), Some(&hover)) {
+        // Then the optional French layer, keyed by class (catalog cells), preset label or family id,
+        // falling back to the entry's class when a family has no text of its own.
+        let fr =
+            if help::is_enabled() { help::fr_for(&fr_key).or_else(|| help::fr_for(&e.class)) } else { None };
+        if tool_item_rich(ui, text, e.spawn(), Some(&hover), fr) {
             *pending = Some(e.spawn());
         }
     });

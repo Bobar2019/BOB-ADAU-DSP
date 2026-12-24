@@ -1,0 +1,732 @@
+# French tooltip texts, maintained by hand (French tooltip layer, Help > Show French tooltips).
+#
+# Format: one section per entry:
+#   [key]
+#   Rôle : ...
+#   Entrées : ...
+#   Sorties : ...
+#   Réglages : ...
+# Keys: a SigmaStudio catalog class name (e.g. [AbsAlg]), 'native:<preset label>' for a native
+# block preset (e.g. [native:Gain]), or 'family:<id>' for a family (e.g. [family:xover]; ids in
+# editor/src/families.rs). Lines starting with '#' are comments; blank lines separate entries.
+# The file is embedded in the binary: rebuild after editing (cargo build --release -p adau-editor).
+
+[SWGain1940DBAlg]
+Rôle : gain réglable en dB appliqué au signal, avec un lissage logiciel (« slew » de type RC) : le volume change progressivement au lieu de cliquer.
+Entrées : Input Signal (le signal à atténuer ou amplifier).
+Sorties : Gained Output (le signal avec le gain appliqué).
+Réglages : Gain en dB (0 dB = signal inchangé, valeurs négatives = atténuation) et Step (index 1–23) qui règle la vitesse du lissage.
+
+[Gain1940AlgNS]
+Rôle : gain fixe en dB, appliqué instantanément (sans lissage) ; convient quand un claquement au changement de gain n'est pas gênant.
+Entrées : Input.
+Sorties : Gained Output.
+Réglages : Gain en dB (0 = inchangé, négatif = atténuation) ; plusieurs canaux peuvent partager la même commande.
+
+[MuteSWSlewAlg]
+Rôle : coupe (mute) ou rétablit le signal avec un lissage logiciel : le son s'éteint ou revient en fondu, sans claquement.
+Entrées : Input.
+Sorties : Mute Output (signal coupé ou laissé passer).
+Réglages : Mute (activé / désactivé).
+
+[MuteNoSlewAlg]
+Rôle : coupe (mute) ou rétablit le signal instantanément, sans fondu.
+Entrées : Input.
+Sorties : Mute Output.
+Réglages : Mute (activé / désactivé) ; peut s'appliquer à plusieurs canaux avec une seule case.
+
+[EQ1940Invert]
+Rôle : inverse la polarité du signal (multiplication par -1) quand l'inversion est activée ; utile pour corriger une enceinte ou un micro câblé à l'envers.
+Entrées : Mono Input.
+Sorties : Inverted Mono Output.
+Réglages : Invert (activé / désactivé).
+
+[EQ1940Single]
+Rôle : filtre du second ordre (biquad) paramétrable : cloche (peaking), plateau (shelf), passe-bas, passe-haut, passe-bande ou coupe-bande (notch). Version double précision : moins de bruit de quantification, surtout utile pour les filtres à basse fréquence.
+Entrées : Filter In.
+Sorties : Filter Out.
+Réglages : un filtre par bande (le nombre de bandes est réglable) : type de filtre, fréquence, gain en dB et Q selon le type.
+
+[EQ1940SingleS]
+Rôle : filtre du second ordre (biquad) paramétrable : cloche (peaking), plateau (shelf), passe-bas, passe-haut, passe-bande ou coupe-bande (notch). Version simple précision : la double précision a moins de bruit de quantification, surtout pour les filtres à basse fréquence.
+Entrées : Filter In.
+Sorties : Filter Out.
+Réglages : un filtre par bande (le nombre de bandes est réglable) : type de filtre, fréquence, gain en dB et Q selon le type.
+
+[CrossoverFilter2WayAlgSP]
+Rôle : filtre de répartition (crossover) 2 voies qui sépare le signal en bande grave (low) et bande aiguë (high), par exemple vers un woofer et un tweeter. Version simple précision.
+Entrées : Input Signal.
+Sorties : Low Pass Out (grave) et High Pass Out (aigu).
+Réglages : pour chaque limite de bande, type de filtre (Linkwitz-Riley, Butterworth ou Bessel) et fréquence de coupure ; inversion de polarité de la bande grave.
+
+[CrossoverFilter2WayAlgDP]
+Rôle : filtre de répartition (crossover) 2 voies qui sépare le signal en bande grave (low) et bande aiguë (high), par exemple vers un woofer et un tweeter. Version double précision.
+Entrées : Input Signal.
+Sorties : Low Pass Out (grave) et High Pass Out (aigu).
+Réglages : pour chaque limite de bande, type de filtre (Linkwitz-Riley, Butterworth ou Bessel) et fréquence de coupure ; inversion de polarité de la bande grave.
+
+[CrossoverFilter3WayAlgSP]
+Rôle : filtre de répartition (crossover) 3 voies (grave / médium / aigu), par exemple pour un système woofer + médium + tweeter. Version simple précision.
+Entrées : Input Signal.
+Sorties : Low Pass Out (grave), Mid-Band Out (médium) et High Pass Out (aigu).
+Réglages : type de filtre et fréquence pour chaque limite de bande ; inversion de polarité des bandes grave et aiguë.
+
+[StereoMixerAlg]
+Rôle : mélange plusieurs entrées stéréo en une seule sortie stéréo, chaque entrée ayant son propre gain.
+Entrées : paires stéréo Left Mix In / Right Mix In (le nombre de paires est réglable).
+Sorties : Left Mixed Out et Right Mixed Out.
+Réglages : un gain par paire d'entrées (-30 à +6 dB ; 0 dB = niveau inchangé).
+
+[MultCtrlMixer1940Alg]
+Rôle : mélange plusieurs entrées mono en une seule sortie, chaque entrée ayant son propre gain.
+Entrées : Mix In (répétable ; le nombre d'entrées est réglable).
+Sorties : Mixed Output.
+Réglages : un gain par entrée (-30 à +6 dB).
+
+[NxNMixer1940Alg]
+Rôle : mélangeur matriciel N×M : chaque sortie est un mélange de toutes les entrées, chaque point de croisement (crosspoint) ayant son propre gain.
+Entrées : les N entrées du mélange (dimensions réglables).
+Sorties : les M sorties (dimensions réglables).
+Réglages : un gain par point de croisement entrée×sortie (-30 à +6 dB) ; mettez le gain à zéro pour retirer une contribution.
+
+[StMuxSwSlew]
+Rôle : commutateur (mux) stéréo : choisit l'une des paires d'entrées stéréo et la route vers la sortie, avec fondu enchaîné (crossfade) au changement pour éviter les clics.
+Entrées : paires stéréo Left Input / Right Input (nombre réglable).
+Sorties : Left Out et Right Out.
+Réglages : Select (index de l'entrée choisie, de 0 à N-1).
+
+[IndexDemuxAlg]
+Rôle : démultiplexeur (demux) mono : envoie l'entrée vers une seule des sorties, choisie par la broche Index Output Select ; les sorties non choisies restent à 0.
+Entrées : Index Output Select (numéro de la sortie à activer) et Mono Input (signal à router).
+Sorties : De-Mux Output (plusieurs sorties, une seule active).
+Réglages : aucun paramètre ; tout se fait par la broche Index Output Select.
+
+[XFadeAlg]
+Rôle : fondu enchaîné (crossfade) entre deux entrées, piloté de l'extérieur par la broche Source Select (0 = entrée 1, valeur maximale = entrée 2).
+Entrées : Source Select (position du fondu) et deux entrées Input.
+Sorties : Output (mélange des deux entrées).
+Réglages : Step (index 1–23) qui règle la vitesse du fondu.
+
+[DCinputmuxAlgSlew]
+Rôle : multiplexeur indexé (mux) mono avec lissage logiciel : sélectionne une entrée parmi plusieurs et bascule vers elle en fondu, sans clic.
+Entrées : Source Select (numéro de l'entrée choisie) et plusieurs entrées Mono Input (nombre réglable).
+Sorties : Mono Output.
+Réglages : SW Slew Rate (6–22) qui règle la vitesse du fondu.
+
+[MultCtrlDelGrowAlg]
+Rôle : retarde le signal d'un nombre entier d'échantillons (ligne de retard), par exemple pour aligner des enceintes ou créer un écho.
+Entrées : Input Signal.
+Sorties : Delayed Signal (signal retardé).
+Réglages : Delay (nombre d'échantillons) ; Max delay (structurel, fixé à la compilation) réserve la mémoire de la ligne de retard — l'ADAU1701 dispose de 2048 mots de données au total, à partager entre tous les retards.
+
+[MultCtrlFracDelGrowFixedAlg]
+Rôle : retarde le signal d'un nombre fractionnaire d'échantillons (valeur interpolée), pour un alignement temporel fin entre haut-parleurs (décalage inférieur à un échantillon).
+Entrées : Input Signal.
+Sorties : Delayed Signal.
+Réglages : Delay (en échantillons fractionnaires) ; Max delay (structurel) réserve la mémoire nécessaire.
+
+[StdRMSCompressorAlg_2ndGen]
+Rôle : compresseur RMS stéréo standard : au-dessus du seuil (threshold), il réduit le niveau selon le ratio, avec knee, attaque, maintien (hold) et relâchement (release). Utile pour réduire la dynamique ou protéger un système.
+Entrées : Left In et Right In (signal stéréo).
+Sorties : Compressed Left Out et Compressed Right Out.
+Réglages : courbe de gain (seuil, ratio, knee, dessinée dans l'éditeur de courbe), Attack (ms), Hold (ms), Release (ms) et Input Gain (dB, gain d'entrée avant détection).
+
+[StdRMSCompressorExtDetAlg_SecondGen]
+Rôle : compresseur RMS stéréo standard dont le niveau est mesuré sur une entrée de détection externe (sidechain) au lieu du signal lui-même : par exemple pour faire « pomper » la musique sur une voix.
+Entrées : Left In et Right In (audio à compresser) et Ext Detect (signal de détection).
+Sorties : Compressed Left Out et Compressed Right Out.
+Réglages : courbe de gain (seuil, ratio, knee), Attack (ms), Hold (ms), Release (ms) et Input Gain (dB).
+
+[limiterAlg]
+Rôle : limiteur RMS : au-dessus du seuil (threshold), le niveau RMS est ramené le long d'une courbe de limitation fixe, puis relâché au taux de décroissance (decay) ; empêche le signal de dépasser un plafond.
+Entrées : Input Signal.
+Sorties : Output Signal (limité), Limiter Ratio (rapport de limitation courant) et Limiter Active Flag (indicateur d'activité).
+Réglages : Threshold (dB), RMS TC (constante de temps RMS, en dB/s) et Decay (5–23). Pour une limitation en crête (peak), utilisez plutôt un compresseur Peak avec une courbe de limitation.
+
+[sin_lookupAlg1940]
+Rôle : générateur de tonalité sinusoïdale (table de correspondance), par exemple pour un signal de test.
+Entrées : aucune (générateur autonome).
+Sorties : Sine Signal.
+Réglages : Frequency (Hz) et On (0/1 pour l'activer).
+
+[SquareAlg]
+Rôle : oscillateur à onde carrée.
+Entrées : aucune.
+Sorties : Square Signal.
+Réglages : Frequency (Hz) et On (0/1).
+
+[WhiteNAlgNew]
+Rôle : générateur de bruit blanc (toutes les fréquences à niveau égal), utile pour tester un filtre ou mesurer une réponse.
+Entrées : aucune.
+Sorties : White Noise Signal.
+Réglages : On (0/1 pour l'activer).
+
+[LinearSweepAlg]
+Rôle : balayage fréquentiel linéaire (sweep) de Start à Stop par pas égaux, en tonalité continue (tonalité fixe si Start = Stop) ; utile pour mesurer la réponse d'un système.
+Entrées : aucune.
+Sorties : Linear Sweep Signal.
+Réglages : Start, Stop, Cycles per step (cycles par pas), Steps (nombre de pas) et On (0/1).
+
+[LogSweepAlg]
+Rôle : balayage fréquentiel logarithmique (sweep log) de Start à Stop, en tonalité continue (tonalité fixe si Start = Stop) ; utile pour mesurer la réponse d'un système.
+Entrées : aucune.
+Sorties : Log Sweep Signal.
+Réglages : Start, Stop, Cycles per step (cycles par pas), Steps (nombre de pas) et On (0/1).
+
+[AdderAlg]
+Rôle : additionne (mélange) plusieurs signaux en un seul, sans réglage de gain.
+Entrées : Add In (répétable ; ajoutez autant d'entrées que nécessaire).
+Sorties : Sum Result (somme des entrées).
+Réglages : aucun.
+
+[MultiCtrlSplitter]
+Rôle : répartiteur (splitter) qui envoie une même entrée vers plusieurs sorties, chacune avec son propre gain (par exemple vers plusieurs enceintes ou traitements).
+Entrées : Splitter Input.
+Sorties : Split Out (répétable ; nombre de sorties réglable).
+Réglages : un gain par sortie (-36 à +6 dB).
+
+[SwitchAlg]
+Rôle : génère une commande tout-ou-rien : 1.0 (On) ou 0 (Off) au format 5.23, par exemple pour activer ou désactiver d'autres cellules.
+Entrées : aucune.
+Sorties : Switch Signal.
+Réglages : On/Off (0 ou 1).
+
+[FistOrderSingle]
+Rôle : filtre du premier ordre (6 dB/octave), réglable en passe-bas, passe-haut, plateau (shelf) ou passe-tout.
+Entrées : Filter In.
+Sorties : Filter Out.
+Réglages : Type (passe-bas / passe-haut / plateau / passe-tout), Frequency (Hz), Gain (dB) et Enable ; le nombre de canaux (filtres) est réglable.
+
+[DCInpAlg]
+Rôle : fournit une valeur constante (DC) : signal de commande fixe, décalage (offset) ou niveau lu par d'autres cellules.
+Entrées : aucune.
+Sorties : DC Signal.
+Réglages : DC Value au format 5.23 (1.0 = pleine échelle numérique).
+
+# ---- Catalog cells: the rest of the visible toolbox (Show SigmaStudio cells off) ----
+
+[Chorus1940]
+Rôle : effet chorus : mélange le signal avec des copies retardées dont le retard est modulé lentement par un LFO (oscillateur basse fréquence), pour épaissir le son.
+Entrées : Input.
+Sorties : Left Chorus, Right Chorus.
+Réglages : LFO rate (vitesse du LFO) et Feedback (taux de réinjection).
+
+[HilbertAlg]
+Rôle : transformée de Hilbert : sort le signal tel quel (Real) et une copie déphasée de 90° (Imaginary) ; brique de base des déphaseurs à fréquence et de la détection d'enveloppe.
+Entrées : SignalInput.
+Sorties : Real (signal d'origine), Imaginary (copie déphasée de 90°).
+Réglages : aucun (pas de paramètre).
+
+[PhatStereoAlg1940]
+Rôle : élargissement stéréo (« Phat Stereo ») d'une paire gauche/droite.
+Entrées : Left Input, Right Input.
+Sorties : Left Phat Output, Right Phat Output.
+Réglages : Level (gain de l'effet, en dB) et Cutoff (fréquence de coupure, Hz).
+
+[SuperPhatAlg]
+Rôle : élargissement stéréo avec crossover (« Super Bass ») : la bande sous la coupure reste centrée, le reste du spectre est élargi.
+Entrées : Left In, Right In.
+Sorties : Left Wide Out, Right Wide Out.
+Réglages : Crossover (filtre biquad du crossover), Effect (profondeur de l'effet) et Spread frequency (fréquence d'étalement, Hz).
+
+[SurroundAlg1940]
+Rôle : traitement surround avec un gain par source lissé (« SW slew ») : évite les claquements quand le gain d'une source change.
+Entrées : une entrée audio par source (1 à 6 sources).
+Sorties : la sortie surround correspondante (une par source).
+Réglages : Source gain (dB) par source et nombre de sources.
+
+[TrackFiltAlg]
+Rôle : filtre suiveur (tracking filter) : filtre résonant dont la fréquence centrale suit l'entrée Normalized Center Frequency (0..1).
+Entrées : Input Signal, Normalized Center Frequency (position du centre, de 0 à 1).
+Sorties : Tracking Filter Out.
+Réglages : Gain (gain du filtre), Peak (accentuation à la résonance) et Q (sélectivité).
+
+[PlugStringAlg]
+Rôle : synthèse de corde pincée (Karplus-Strong) : une excitation est filtrée puis recyclée dans une ligne à retard avec rétroaction, ce qui produit une corde qui s'amortit naturellement.
+Entrées : le signal d'excitation (l'impulsion ou le bruit qui « pince » la corde).
+Sorties : la sortie audio de la corde.
+Réglages : Feedback (%), Tone (filtre du 1er ordre qui adoucit la corde), Frequency (hauteur, en entier).
+
+[Deemphasis]
+Rôle : filtre de désaccentuation (de-emphasis) pour les sources enregistrées avec préaccentuation (certains CD) : atténue les aigus selon la norme.
+Entrées : Input.
+Sorties : De-emphasis Out.
+Réglages : aucun (les coefficients suivent la fréquence d'échantillonnage).
+
+[SoftClipAlgG2]
+Rôle : écrêteur doux (soft clip) : arrondit progressivement le signal à l'approche de la pleine échelle au lieu de le couper net, ce qui adoucit la distorsion.
+Entrées : Input.
+Sorties : Soft Clipped Output.
+Réglages : Alpha (0,1 à 10) : forme de l'arrondi.
+
+[DataClipAlg]
+Rôle : écrêtage dur (hard clip) dont les limites haute et basse ne sont pas fixes mais fournies par des pins d'entrée.
+Entrées : Upper Clip Limit (limite haute), Lower Clip Limit (limite basse), Audio Input (le signal).
+Sorties : Clipped Out (le signal écrêté).
+Réglages : aucun (les limites viennent du câblage) ; nombre de canaux réglable (1 à 10).
+
+[MultAlg]
+Rôle : multiplie ses deux entrées (par exemple un signal par une valeur de contrôle, ou une modulation d'amplitude).
+Entrées : les deux valeurs à multiplier.
+Sorties : Multiplication Result (le produit).
+Réglages : aucun.
+
+[SubAlg]
+Rôle : soustrait la deuxième entrée de la première (la première moins les autres).
+Entrées : les valeurs à soustraire (2 à 15 entrées, réglable).
+Sorties : Subtraction Result (la différence).
+Réglages : aucun ; nombre d'entrées réglable (2 à 15).
+
+[DivisionAlgDB]
+Rôle : divise l'entrée Dividend par l'entrée Divisor.
+Entrées : Dividend (le dividende), Divisor (le diviseur ; attention à ne pas lui donner 0).
+Sorties : Quotient (le résultat).
+Réglages : aucun.
+
+[LogicAlgst]
+Rôle : opération logique entre deux entrées A et B (ET, OU, XOR… selon le type d'opération de la cellule).
+Entrées : A Input, B Input.
+Sorties : Logic Result (0 ou 1).
+Réglages : aucun coefficient ; le type d'opération logique est une option structurelle de la cellule.
+
+[CountAlg]
+Rôle : compteur : compte à partir de Initial value jusqu'à Max, par pas de Step, tant que On est actif.
+Entrées : aucune (le pin d'entrée affiché n'est pas utilisé).
+Sorties : Count Output (la valeur du compteur).
+Réglages : Initial value (valeur de départ), Step (pas), Max (valeur maximale), On (marche/arrêt).
+
+[PulseCount]
+Rôle : compteur d'impulsions : compte les fronts sur Pulse Input tant que Start/Stop est actif ; Reset remet le compteur à zéro.
+Entrées : Start/Stop (autorise le comptage), Reset (remise à zéro), Pulse Input (les impulsions à compter).
+Sorties : Count Result (le nombre d'impulsions comptées).
+Réglages : aucun.
+
+[TimerAlgExt]
+Rôle : minuteur : lève son drapeau (Timer Flag) après le nombre d'échantillons fourni sur l'entrée Count Value, puis redémarre par Start/Reset.
+Entrées : Start/Reset (départ / remise à zéro), Count Value (la durée, en échantillons).
+Sorties : Timer Flag (passe à 1 à l'échéance).
+Réglages : aucun (la durée vient de l'entrée Count Value).
+
+[TolAlg]
+Rôle : contrôle de tolérance : compare la valeur d'entrée à une plage [Lower, Higher] et sort un drapeau si elle est dedans.
+Entrées : la valeur à tester (une entrée par plage).
+Sorties : le drapeau de la plage (1 si la valeur est dans la plage, 0 sinon).
+Réglages : Lower et Higher (bornes inférieure et supérieure, en entiers) par plage ; nombre de plages réglable (1 à 15).
+
+[StateMachAlg]
+Rôle : machine à états : l'entrée Input est routée vers la sortie selon l'état courant ; le Control Signal fait avancer d'un état, entre Start et Stop.
+Entrées : Control Signal (fait avancer l'état), Input (le signal routé).
+Sorties : Output (la sortie de l'état courant).
+Réglages : Start (premier état), Stop (dernier état) ; nombre d'états réglable (1 à 15).
+
+[ReadBackAlg]
+Rôle : laisse passer le signal et expose sa valeur en lecture (readback) via le port de contrôle : sert à lire un niveau en direct dans l'éditeur (Meters).
+Entrées : Input.
+Sorties : Output (identique à l'entrée).
+Réglages : aucun.
+
+[ValueHAlgGrowable]
+Rôle : échantillonneur-bloqueur (sample and hold) : mémorise la valeur de Input Signal tant que Hold Condition est actif, puis la restitue.
+Entrées : Hold Condition (maintient la valeur), Input Signal (la valeur à mémoriser).
+Sorties : Held Value (la valeur mémorisée).
+Réglages : aucun ; nombre de canaux réglable (1 à 16).
+
+[MultiBandEQ]
+Rôle : égaliseur paramétrique multi-bandes : plusieurs filtres biquad en cascade sur un canal, avec une courbe éditable graphiquement (points à déplacer).
+Entrées : Input.
+Sorties : Output.
+Réglages : bandes (ajout / suppression) : Type (cloche, shelf, passe-bas/haut, passe-bande, notch…), Frequency (20 Hz à 20 kHz), Gain (-24 à +24 dB), Q et Gain de bande.
+
+[LevelDetGrowPinOut]
+Rôle : analyseur de spectre temps réel multi-bandes (RTA) : mesure le niveau de plusieurs bandes et envoie chaque niveau sur un pin de sortie (pas de pass-through audio).
+Entrées : le signal à analyser.
+Sorties : un niveau par bande (1 à 14 bandes, réglable).
+Réglages : Time Constant (constante de temps, dB/s), Decay (décroissance, dB/s), Band filter (filtre biquad de chaque bande) et nombre de bandes.
+
+[RMSTableExtRangeFixAlg]
+Rôle : table de conversion niveau → gain : mesure le niveau RMS du signal et applique un gain lu dans une table de correspondance (plage -93 à +3 dB) ; permet de dessiner une courbe de dynamique personnalisée.
+Entrées : Input Signal.
+Sorties : Table Output (le signal avec le gain de la table appliqué).
+Réglages : Curve (la table de correspondance), RMS TC (constante de temps RMS, dB/s), Hold (maintien, ms), Decay (décroissance, dB/s).
+
+[BeepAlg]
+Rôle : générateur de « bip » : un bip bref déclenché par les boutons Beep (enable / trigger).
+Entrées : aucune (le pin d'entrée affiché n'est pas utilisé).
+Sorties : Beep Signal (une ou plusieurs sorties de bip).
+Réglages : Beep (enable) et Beep (trigger) (boutons momentanés), Frequency (fréquence du bip, Hz).
+
+[sweep_lookup_Alg]
+Rôle : balayage de fréquence sinusoïdal par table (lookup) : la fréquence monte de Start frequency à End frequency par paliers.
+Entrées : aucune.
+Sorties : Log Sweep Signal (le balayage).
+Réglages : Start frequency (début), End frequency (fin), On (marche/arrêt), Sweep step (pas du balayage), Slope (pente).
+
+# ---- Families (family:<id>): one entry for a group of variant cells (picker in the panel) ----
+
+[family:limiter]
+Rôle : compresseur / limiteur (et expandeur) à courbe gain-niveau : au-dessus du seuil (Threshold) le gain est réduit selon le Ratio (100:1 ≈ limiteur), sous le seuil de Gate le signal peut être étendu (Gate ratio 1:N) ; détection RMS, Peak (crête) ou Peak+RMS.
+Entrées : le signal, une entrée par canal (Mono In, Left In/Right In, N-Channel…) et, selon la variante, une entrée de détection externe (Ext Detect, sidechain).
+Sorties : le signal compressé, une sortie par canal ; selon la variante en plus : Gain (le gain calculé, pour piloter d'autres cellules) et/ou Compression Amount (affichage de la réduction).
+Réglages : variante : Detector (RMS / Peak / Peak+RMS), Channels (Mono / Stereo / Multi-channel), Curve (General / Standard / Fixed), Range (Standard -90…+6 dB / Full -90…+24 dB), Resolution (Standard / Hi-res), External detector input, Gain output, Post gain, Fast release, Attack-hold-decay, Hold & decay, Independent channels, Compression display, Limit indicator ; panneau : Threshold, Ratio, Gate, Gate ratio, Knee (Hard/Soft) ou courbe à points (Breakpoints), RMS TC (dB/s), Hold (ms), Decay (dB/s), Attack (dB/s ou ms) et Post Gain (dB).
+
+[family:dynbass]
+Rôle : traitement de basses dynamique : Boost (booste les basses fréquences et réduit le boost quand le niveau monte, pour ne pas surcharger) ou Enhancement (ajoute une emphase des basses qui suit le niveau du signal).
+Entrées : Mono Input (ou Left Input et Right Input en Stéréo).
+Sorties : BassBoost Output (Boost) ou BassEnhance Output (Enhancement) ; en Stéréo, une sortie gauche et une droite.
+Réglages : Type (Boost / Enhancement), Channels (Mono / Stéréo), Boost frequency, Low-pass frequency (Boost), Boost filter et Dynamics (courbe du boost selon le niveau) pour le Boost, Time constant, Threshold (dB) et Boost (dB) pour l'Enhancement.
+
+[family:lookupfilter]
+Rôle : filtre (2e ordre ou 1er ordre) choisi à l'exécution dans une table par l'entrée Filter Select Index : l'index (0, 1, 2…) sélectionne un jeu de coefficients ; la variante « slewed » lisse le passage d'une entrée de la table à l'autre.
+Entrées : Filter Select Index (index du filtre à utiliser), Filter Input (le signal à filtrer).
+Sorties : Filter Out (le signal filtré).
+Réglages : Order (2nd / 1st), Slew between entries (Non / Oui, avec Slew index 1 à 23), Tone table (la table de coefficients : un biquad ou un filtre du 1er ordre par entrée).
+
+[family:statevar]
+Rôle : filtre à variables d'état (SVF) du 2e ordre qui fournit en même temps les sorties passe-bas, passe-haut et passe-bande ; les variantes à pins permettent de moduler le Q et/ou la fréquence (filtre piloté, VCF).
+Entrées : Input Signal, plus selon la variante Q Input et/ou Frequency Input.
+Sorties : Low Pass Out, High Pass Out, Band Pass Out.
+Réglages : Frequency & Q : Panel (fréquence et Q réglés dans le panneau), Q from a pin (Q par l'entrée, fréquence au panneau), Q and frequency from pins (aucun réglage : tout par les pins) ; Frequency (Hz) et Q lorsqu'ils sont au panneau.
+
+[family:gain]
+Rôle : gain réglable en dB, version SigmaStudio : sans lissage (Gain1940AlgNS), avec lissage « clickless » de type RC qui évite les claquements (SWGain1940DBAlg), ou piloté par un signal de volume externe (ExtSWGainDB).
+Entrées : Input (ou Input Signal), plus External Volume Control pour la version à contrôle externe.
+Sorties : Gained Output (le signal avec le gain appliqué).
+Réglages : Slew (None / Clickless (RC)), Control (Slider / External input), Gain (dB), Step (1 à 23, vitesse du lissage) pour la version lissée.
+
+[family:loudness]
+Rôle : compensation physiologique (loudness) : ajoute des corrections dans les graves et les aigus en fonction du volume, pour conserver la même perception aux faibles niveaux ; version à volume au panneau ou pilotée par une entrée de volume externe.
+Entrées : Left Input et Right Input (version panneau) ; External Control Volume et Input Signal (version externe).
+Sorties : Left/Right Loudness Output (version panneau) ; Loudness Output (version externe).
+Réglages : Volume (Slider / External input), Volume (dB), Low level et High level (dB : niveaux de correction graves/aigus), Low frequency et High frequency (Hz : fréquences de bascule), SW slew 1 à 23 (version externe).
+
+[family:osc]
+Rôle : générateur périodique : sinusoïde, carré, triangle, dents de scie ou impulsion ; la variante « Phase & gain » donne deux sorties réglables en gain et en phase à partir du même oscillateur.
+Entrées : aucune (générateur).
+Sorties : le signal périodique (Sine Signal, Square, Triangle…), une ou deux sorties selon la variante.
+Réglages : Waveform (Sine / Square / Triangle / Sawtooth / Pulse), Phase & gain (Non / Oui), Frequency (Hz), On (actif/inactif), Duty cycle (%) et Round pour l'impulsion, Output k gain (dB) et Output k phase (degrés) pour la variante à phase.
+
+[family:vco]
+Rôle : oscillateur commandé en fréquence par une tension sur un pin (VCO), donc modulable en temps réel : standard (sinusoïde), quadrature (sinus + cosinus), phase flexible, remise à zéro de la phase sur un pin, ou impulsion avec fréquence et rapport cyclique pilotés par pins.
+Entrées : Voltage Frequency Input (la fréquence, en valeur normalisée) ; plus Reset/Start Phase (remise de phase) pour la variante Reset, ou Duty cycle Input pour l'impulsion.
+Sorties : Sine Signal, Sine et Cosine (quadrature), VCO Output, Output ou Pulse Signal Output selon la variante.
+Réglages : Variant (Standard / Quadrature / Flexible phase / Reset phase / Pulse (frequency + duty pins)) ; Round (arrondi à l'échantillon) pour la variante impulsion ; aucun coefficient pour les autres.
+
+[family:cond]
+Rôle : sélection conditionnelle : la sortie recopie l'entrée choisie selon une condition (opération logique) comparant les entrées ; utile pour router des drapeaux ou des valeurs.
+Entrées : A Input et B Input (version 2 entrées), ou A Input, B Input, C Input et D Input (version 4 entrées).
+Sorties : Logic Result (le résultat de la condition).
+Réglages : Inputs (2 / 4) ; le type de condition est une option structurelle de la cellule.
+
+[family:minmax]
+Rôle : valeur maximale ou minimale de plusieurs entrées : Max ou Min, avec option valeur absolue (Abs max) et option Hold (garde la valeur extrême mémorisée, relâchée par le pin Hold ou remise à zéro par Reset selon la variante).
+Entrées : Input (une entrée par canal/signal) ; plus Hold (ou Reset pour Abs Max and Hold) sur les variantes Hold.
+Sorties : Max Value Result, Min Value Result ou Abs Max Value Result.
+Réglages : Function (Max / Min), Absolute value (Non / Oui), Hold (Non / Oui) ; aucun coefficient.
+
+[family:onoff]
+Rôle : génère une commande tout-ou-rien 0 / 1 (interrupteur réglé au panneau) : au format 5.23 (1.0) pour piloter gains et cellules audio, ou au format 28.0 (entier) pour les index, multiplexeurs et compteurs.
+Entrées : aucune.
+Sorties : Switch Signal (1 = On, 0 = Off).
+Réglages : Output format (5.23 / 28.0), On/Off (0 ou 1).
+
+[family:oneshot]
+Rôle : génère une impulsion unique (un seul échantillon à 1) sur un front montant ou descendant de l'entrée ; les variantes avec Reset permettent de réarmer la bascule par un pin Reset.
+Entrées : Rising Edge Input ou Falling Edge Input ; plus Reset sur les variantes avec Reset.
+Sorties : One Shot Flag Output (l'impulsion).
+Réglages : Edge (Rise / Fall), Reset input (Non / Oui), Bit (0 à 27 : position du drapeau dans le mot de contrôle).
+
+[family:sqrt]
+Rôle : racine carrée de l'entrée (format 5.23) : version standard, version approximative moins coûteuse (avec gain de sortie) ou version ultra précise.
+Entrées : Input.
+Sorties : Square Root Out.
+Réglages : Precision (Standard / Approximation / Ultra) ; Gain (linéaire) pour l'approximation.
+
+[family:stopwatch]
+Rôle : chronomètre en échantillons : compte entre Start et Stop ; le Reset remet le compteur à zéro (par pin sur une variante, par bouton sur l'autre).
+Entrées : Start, Stop, Reset (Reset par pin) ou Start, Stop (Reset par bouton).
+Sorties : Counter (nombre d'échantillons comptés).
+Réglages : Reset input (Non / Oui) ; Reset button pour la variante à bouton ; aucun coefficient.
+
+[family:envpeak]
+Rôle : suiveur d'enveloppe : sort le niveau du signal (crête Peak, RMS ou moyenne Average), maintenu puis décroissant (Hold, Decay) ; versions « Accurate » plus précises, ou décroissance pilotée par une entrée externe.
+Entrées : Input Signal ; plus Decay Value pour les variantes External decay.
+Sorties : Envelope Out (le niveau du signal).
+Réglages : Detector (Peak / RMS / Average), Accuracy (Standard / Accurate), External decay (Non / Oui), Hold (ms), Decay (dB/s), RMS TC (dB/s) pour RMS et Average.
+
+[family:dynmixer]
+Rôle : mélange dynamique : le gain appliqué aux entrées dépend du niveau (courbe gain-niveau), par exemple pour « duck » une source sous une autre ; version Single (une courbe) ou Dual (deux courbes croisées par le niveau RMS).
+Entrées : 3 pins d'entrée (les signaux à mélanger et la détection de niveau).
+Sorties : une sortie mélangée.
+Réglages : Graph (Single / Dual), Curve (ou Curve 1 et Curve 2), Time Constant (1 à 10000 dB/s), Step (1 à 23, vitesse du lissage).
+
+[family:mixer]
+Rôle : mélange plusieurs entrées dans une sortie : un seul gain commun (Single control), un gain par entrée (Multiple controls) ou entrées stéréo (Stereo), avec ou sans lissage (Clickless) pour éviter les claquements ; le nombre d'entrées est réglable.
+Entrées : Mix In (une entrée par canal, growable) ; ou Left Mix In et Right Mix In pour la version stéréo.
+Sorties : Mixed Output (ou Left/Right Mixed Out en stéréo).
+Réglages : Type (Single control / Multiple controls / Stereo), Slew (None / Clickless), Gain (dB) partagé ou par entrée (-30 à +6 dB), nombre d'entrées.
+
+[family:splitter]
+Rôle : duplique une entrée vers plusieurs sorties : un gain commun (Single) ou un gain par sortie (Multiple), avec ou sans lissage (Clickless) ; le nombre de sorties est réglable.
+Entrées : Splitter Input.
+Sorties : Split Out (une sortie par copie, growable).
+Réglages : Control (Single / Multiple), Slew (None / Clickless), Gain (dB) partagé (-40 à +8 dB) ou par sortie (-36 à +6 dB), nombre de sorties.
+
+[family:xmixer]
+Rôle : mélange X entrées en une seule sortie, chacune avec son propre gain ; versions à 2, 3 ou 8 entrées.
+Entrées : Input 1 à Input N (2, 3 ou 8 entrées, growable).
+Sorties : Mixed Output.
+Réglages : Channels (2 / 3 / 8), Gain 1 à Gain N (-30 à +6 dB) par entrée.
+
+# ---- Native block presets (native:<preset label>): one entry per preset, in toolbox order ----
+
+[native:Gain]
+Rôle : gain réglable en dB sur 1 à 8 canaux ; peut aussi couper (Mute) et inverser la polarité (Invert) ; avec Clickless, chaque changement de gain, de mute ou de polarité se fait en fondu doux au lieu de claquer.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Gain (-80 à 0 dB, 0 = signal inchangé) ; Channels (1 à 8), Linked (un seul gain pour tous les canaux ou un par canal), Clickless, Muted (silence), Invert (polarité).
+
+[native:Volume (clickless)]
+Rôle : gain de volume avec lissage « clickless » : chaque nouveau réglage monte ou descend progressivement, sans claquement ; idéal pour un réglage de volume en direct.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Gain (-80 à 0 dB), Slew (1 à 23, vitesse du fondu) ; Channels (1 à 8), Linked, Clickless (activé), Muted, Invert.
+
+[native:Clipper]
+Rôle : écrêtage dur : tout ce qui dépasse le seuil est coupé net, comme une saturation numérique (protection ou effet de distorsion).
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Threshold (seuil en dBFS, -60 à +24 dB, 0 dB = pleine échelle) ; Channels (1 à 8, seuil commun à tous les canaux).
+
+[native:Parametric EQ]
+Rôle : égaliseur paramétrique à bandes (filtres biquad) : corrige ou sculpte la réponse en fréquence ; jusqu'à 32 bandes, les mêmes pour tous les canaux.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : par bande, Frequency (20 Hz à 20 kHz), Boost (gain de la cloche ou du plateau, -15 à +15 dB), Width (largeur : Q, pente ou octaves selon le type), Gain (niveau appliqué à toute la bande, -20 à +20 dB) ; Channels (1 à 8), Precision (Single / Double), Bands (1 à 32), Output gain (gain en sortie).
+
+[native:Filter]
+Rôle : un seul filtre au départ (passe-bas Butterworth à 1 kHz) : un égaliseur paramétrique à une bande, avec tous les types de bande disponibles et d'autres bandes ajoutables.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Band 1 Frequency (1 kHz), Band 1 Boost, Band 1 Width, Band 1 Gain selon le type de bande ; Channels (1 à 8), Precision (Single / Double), Bands, Output gain.
+
+[native:Tone]
+Rôle : réglage grave / aigu : deux bandes en plateau (100 Hz et 10 kHz, plates au départ) pour corriger l'équilibre tonal.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Band 1 et Band 2 Frequency, Boost (gain du plateau), Width, Gain ; Channels (1 à 8), Precision (Single / Double), Bands, Output gain.
+
+[native:First-order filter]
+Rôle : filtre du premier ordre (pente douce de 6 dB/octave) : passe-bas, passe-haut, plateau, passe-tout ou coupe-bande DC.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Frequency (fréquence de coupure, 20 Hz à 20 kHz, 1 kHz au départ) ; Channels (1 à 8), Type (Low-pass / High-pass / Low shelf / High shelf / All-pass / DC blocker).
+
+[native:DC blocker]
+Rôle : retire la composante continue (DC, 0 Hz) du signal avec un passe-haut à très basse fréquence (environ 0,76 Hz), par exemple pour éliminer un décalage ou un « pop ».
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Cutoff (fréquence du passe-haut, 0,1 à 50 Hz) ; Channels (1 à 8), Type (DC blocker).
+
+[native:DC]
+Rôle : source de valeur constante : sort la valeur réglée au lieu d'un signal audio, par exemple pour décaler un signal ou piloter un contrôle.
+Entrées : aucune.
+Sorties : Output (valeur constante).
+Réglages : Value (valeur, -16 à +16 FS, 1,0 par défaut).
+
+[native:Mixer]
+Rôle : mélange deux entrées en une sortie avec un gain par entrée ; selon le Mode, chaque sortie peut aussi sélectionner une entrée, faire un fondu (Crossfade) ou router ; en mode Mix, les entrées s'additionnent.
+Entrées : Input 1 et Input 2 (1 à 15 entrées réglables).
+Sorties : Output (1 à 16 sorties réglables).
+Réglages : Input 1 / Input 2 (gain par entrée, -30 à +6 dB) ; Channels (2 = paires stéréo), Inputs, Outputs, Mode (Mix / Mix (clickless) / Select / Select (clickless) / Crossfade / Route).
+
+[native:Source select]
+Rôle : choisit l'une des deux entrées et bascule vers la nouvelle en fondu doux (crossfade) ; la sélection se fait dans le panneau ou par une broche de contrôle.
+Entrées : Input 1 et Input 2.
+Sorties : Output.
+Réglages : Slew rate (6 à 22, vitesse du fondu) ; Selected (Input 1 / Input 2), Control pin (lire la sélection depuis une broche de contrôle), Channels, Inputs, Outputs, Mode (Select (clickless)).
+
+[native:Crossfade]
+Rôle : fondu enchaîné entre l'entrée A et l'entrée B : Position 0 = tout A, 1 = tout B, entre les deux un mélange des deux.
+Entrées : Input 1 (A) et Input 2 (B).
+Sorties : Output.
+Réglages : Position (0 à 1), Slew (1 à 23, vitesse du fondu) ; A / B (quelle entrée joue A, quelle joue B), Control pin (position lue depuis une broche), Channels, Inputs, Outputs, Mode (Crossfade).
+
+[native:Router]
+Rôle : routeur 4 × 4 : chaque sortie choisit une entrée (au départ la sortie k copie l'entrée k) ; une sortie peut aussi passer en Mix, Select ou Crossfade.
+Entrées : Input 1 à Input 4.
+Sorties : Output 1 à Output 4.
+Réglages : par sortie, Output k mode (Mix / Select / Crossfade / Route), Output k control pin (broche de contrôle), Output k selected (entrée choisie) ; Channels, Inputs, Outputs.
+
+[native:Delay]
+Rôle : retarde le signal d'un nombre de samples : sert à aligner des enceintes, compenser une latence ou créer un écho.
+Entrées : Input (un par canal).
+Sorties : Output (retardé, un par canal).
+Réglages : Delay (0 à 240 samples) ; Channels (1 à 8), Max delay (samples) (jusqu'à 2047 samples), Linked (même retard pour tous les canaux ou un par canal).
+
+[native:Compressor]
+Rôle : compresseur de dynamique : au-dessus de Threshold, le niveau est réduit selon Ratio (ex. 4:1) pour tasser les pics et rendre le son plus constant ; sous Gate, le signal est atténué encore davantage.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Threshold (seuil, -60 à 0 dB), Ratio (1 à 100), Gate (seuil du gate, -90 à -20 dB), Gate ratio (1 à 20), RMS TC (temps de détection RMS, 1 à 10000 dB/s), Hold (maintien, 0 à 2000 ms), Decay (récupération, 1 à 10000 dB/s) ; Channels (1 à 8), Detector (RMS / Peak), Linked, Post gain (gain de rattrapage), Soft knee (genou arrondi).
+
+[native:Limiter]
+Rôle : limiteur de crêtes : compression 100:1 au-dessus de -1 dB, genou dur (hard knee) et récupération rapide de 200 dB/s ; empêche le signal de dépasser le plafond.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Threshold, Ratio, Gate, Gate ratio, Hold, Decay (préréglés -1 dB, 100:1, 200 dB/s) ; Channels (1 à 8), Detector (RMS / Peak), Linked, Post gain.
+
+[native:Noise gate]
+Rôle : portier (gate) : atténue le signal (expansion 1:10) quand il descend sous -60 dB et le laisse intact au-dessus, avec un maintien (hold) de 50 ms.
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Threshold, Ratio, Gate, Gate ratio, Hold, Decay (préréglés -60 dB, 1:10, hold 50 ms) ; Channels (1 à 8), Detector (RMS / Peak), Linked, Post gain.
+
+[native:Crossover]
+Rôle : répartit chaque canal en 2 à 6 bandes (grave, médium, aigu…), chacune avec son gain et sa polarité : par exemple un grave et un aigu vers deux enceintes ; démarre en 2 voies Linkwitz-Riley 24 dB/oct à 800 Hz.
+Entrées : Input (un par canal).
+Sorties : Low et High (une sortie par bande, jusqu'à 6).
+Réglages : Low Frequency / High Frequency (fréquences de séparation, 20 Hz à 20 kHz), Low Gain / High Gain (-10 à +10 dB) ; Channels (1 à 8), Ways (2 à 6), Precision (Single / Double), Low Invert / High Invert (polarité par bande).
+
+[native:Sine]
+Rôle : générateur de sinus pur à la fréquence et au niveau réglés ; plusieurs sorties possibles (jusqu'à 15) partageant l'oscillateur, chacune avec sa phase.
+Entrées : aucune.
+Sorties : Output (une par sortie réglée).
+Réglages : Frequency (1 Hz à 20 kHz), Level (-60 à 0 dB) ; Outputs (1 à 15), On (éteint = silence).
+
+[native:Quadrature sine]
+Rôle : deux sinus à 90° d'écart (sinus et cosinus) : utile pour la stéréo, le déphasage ou la mesure.
+Entrées : aucune.
+Sorties : Output 1 et Output 2.
+Réglages : Frequency (1 Hz à 20 kHz), Level (-60 à 0 dB), Phase 1 et Phase 2 (0 à 360°, 90° d'écart) ; Outputs, On (éteint = silence).
+
+[native:Square]
+Rôle : oscillateur à onde carrée : signal alternatif à deux niveaux, riche en harmoniques (timbre brillant).
+Entrées : aucune.
+Sorties : Output.
+Réglages : Frequency (1 Hz à 20 kHz), Level (-60 à 0 dB) ; Shape (Square / Triangle / Saw / Pulse), On (éteint = silence).
+
+[native:Triangle]
+Rôle : oscillateur à onde triangulaire : montée et descente linéaires, plus doux (moins d'harmoniques) qu'une onde carrée.
+Entrées : aucune.
+Sorties : Output.
+Réglages : Frequency (1 Hz à 20 kHz), Level (-60 à 0 dB) ; Shape (Square / Triangle / Saw / Pulse), On (éteint = silence).
+
+[native:Saw]
+Rôle : oscillateur à onde en dents de scie : rampe qui monte puis retombe brutalement, au son brillant et « sciant ».
+Entrées : aucune.
+Sorties : Output.
+Réglages : Frequency (1 Hz à 20 kHz), Level (-60 à 0 dB) ; Shape (Square / Triangle / Saw / Pulse), On (éteint = silence).
+
+[native:Pulse]
+Rôle : impulsion 0 / 1 à largeur réglable : le signal reste à 1 pendant Duty cycle % de la période puis retombe à 0 ; utile comme horloge ou pour déclencher un gate.
+Entrées : aucune.
+Sorties : Output.
+Réglages : Frequency (1 Hz à 20 kHz), Level (-60 à 0 dB), Duty cycle (0 à 100 %) ; Shape (Pulse), On (éteint = silence), Round (arrondir la période à un nombre entier de samples).
+
+[native:White noise]
+Rôle : bruit blanc : bruit aléatoire à spectre plat (même énergie sur toutes les fréquences), pour tester une chaîne ou masquer un son.
+Entrées : aucune.
+Sorties : Output (un par canal).
+Réglages : Level (-60 à 0 dB) ; Color (White / Pink), Channels (1 à 8, canaux non corrélés), On (démarre éteint).
+
+[native:Pink noise]
+Rôle : bruit rose : bruit aléatoire qui diminue de 3 dB par octave (plus de grave, plus doux à l'oreille que le blanc), pour mesurer une enceinte ou une pièce.
+Entrées : aucune.
+Sorties : Output (un par canal).
+Réglages : Level (-60 à 0 dB) ; Color (Pink), Channels (1 à 8), On (démarre éteint).
+
+[native:Sweep]
+Rôle : balayage sinusoïdal : la fréquence monte de Start à Stop en Steps paliers, chacun tenu Cycles per step cycles ; répétitif ou déclenché en burst, par exemple pour mesurer la réponse d'une enceinte.
+Entrées : aucune (ou une broche de déclenchement avec Trigger pin).
+Sorties : Output.
+Réglages : Start (20 Hz), Stop (20 kHz), Steps (2 à 1000), Cycles per step (1 à 100), Level (-60 à 0 dB) ; Scale (Linear / Log), Burst (un balayage par déclenchement), Trigger pin, On (démarre éteint).
+
+[native:Signal detect]
+Rôle : détecteur de silence : sort 1,0 quand le niveau reste sous le seuil pendant la durée réglée, 0 sinon (signal présent).
+Entrées : Input (un par canal).
+Sorties : Silent (1,0 = silence, 0 = signal présent).
+Réglages : Threshold (seuil, -100 à +24 dB), Duration (durée, en unités de 2,2 s) ; Channels (1 à 8), Combine (Loudest channel / Sum), GPIO (None / MP0…MP11, pilote aussi une broche).
+
+[native:Envelope (RMS)]
+Rôle : suiveur d'enveloppe RMS : sort le niveau lissé du signal (moyenne quadratique), maintenu (Hold) puis décroissant (Decay) ; sert à piloter un gain ou afficher un niveau.
+Entrées : Input (un par canal).
+Sorties : Output (le niveau du signal, un par canal).
+Réglages : RMS TC (1 à 10000 dB/s), Hold (0 à 2000 ms), Decay (1 à 10000 dB/s) ; Channels (1 à 8), Detector (RMS / Average / Peak / Accurate peak).
+
+[native:Envelope (peak)]
+Rôle : suiveur d'enveloppe en crête : suit la valeur absolue instantanée du signal (|x|), maintenue (Hold) puis décroissante (Decay).
+Entrées : Input (un par canal).
+Sorties : Output (le niveau, un par canal).
+Réglages : Hold (0 à 2000 ms), Decay (1 à 10000 dB/s) ; Channels (1 à 8), Detector (Peak par défaut, ou RMS / Average / Accurate peak).
+
+[native:Compare]
+Rôle : comparateur : sort 0 ou 1 selon que l'entrée dépasse le seuil, le franchit, est à zéro, etc. (selon Mode) ; transforme un niveau en signal logique.
+Entrées : Input (un par canal).
+Sorties : Output (0 ou 1, un par canal).
+Réglages : Threshold (-1 à +1 FS, 0,5 par défaut), Output bit (0 à 27, position du bit dans le mot de sortie) ; Channels (1 à 8), Mode (Above threshold / Crossing / Is zero / Is not zero), Hysteresis.
+
+[native:Compare (hysteresis)]
+Rôle : comparateur avec hystérésis : passe à 1 au-dessus du seuil, mais ne retombe à 0 qu'en dessous de « seuil − hystérésis », ce qui évite d'osciller quand le signal flotte autour du seuil.
+Entrées : Input (un par canal).
+Sorties : Output (0 ou 1, un par canal).
+Réglages : Threshold (-1 à +1 FS, 0,5 par défaut), Hysteresis (0 à 1 FS, 0,1 par défaut), Output bit ; Channels (1 à 8), Mode (Above threshold), Hysteresis (activée).
+
+[native:Crossing detect]
+Rôle : détecteur de franchissement : sort une impulsion de 1,0 (un seul sample) chaque fois que l'entrée franchit le seuil, dans un sens ou dans l'autre ; sert à compter des périodes ou déclencher un événement.
+Entrées : Input (un par canal).
+Sorties : Output (impulsion 1,0 d'un sample).
+Réglages : Threshold (-1 à +1 FS, 0,5 par défaut) ; Channels (1 à 8), Mode (Crossing).
+
+[native:Max]
+Rôle : maximum : sort la plus grande valeur parmi ses entrées, canal par canal.
+Entrées : Input 1 et Input 2 (2 à 16 entrées réglables).
+Sorties : Output.
+Réglages : Operation (Max), Inputs (2 à 16).
+
+[native:Min]
+Rôle : minimum : sort la plus petite valeur parmi ses entrées, canal par canal.
+Entrées : Input 1 et Input 2 (2 à 15 entrées réglables).
+Sorties : Output.
+Réglages : Operation (Min), Inputs (2 à 15).
+
+[native:Abs max]
+Rôle : plus grande valeur absolue : sort la magnitude la plus forte parmi ses entrées (sans tenir compte du signe), canal par canal.
+Entrées : Input 1 et Input 2 (2 à 15 entrées réglables).
+Sorties : Output.
+Réglages : Operation (Abs max), Inputs (2 à 15).
+
+[native:Abs]
+Rôle : valeur absolue |x| : sort le signal sans son signe (redresse le signal pour mesurer son niveau).
+Entrées : Input (un par canal).
+Sorties : Output (un par canal).
+Réglages : Operation (Abs), Channels (1 à 8).
+
+[native:Aux ADC]
+Rôle : lit une entrée auxiliaire ADC (potentiomètre ou tension de commande sur une broche aux ADC) et la sort comme valeur de contrôle ; Taper Log applique une courbe de volume audio.
+Entrées : aucune.
+Sorties : Output (la valeur lue).
+Réglages : Channel (ADC0 à ADC3 ; la broche doit être configurée en aux ADC dans Hardware), Taper (Linear / Log (audio)), Smoothing (lissage de la lecture par filtre passe-bas).
+
+[native:Volume pot]
+Rôle : potentiomètre de volume : lit un potentiomètre sur l'entrée aux ADC 0 avec une courbe audio (Log) et un lissage ; sa sortie se branche sur l'entrée de contrôle de gain d'un bloc de gain.
+Entrées : aucune.
+Sorties : Output (valeur de contrôle lue).
+Réglages : Range (20 à 100 dB, plage de la courbe audio), Smoothing (1 à 500 ms) ; Channel (ADC0), Taper (Log (audio)), Smoothing (activé).
+
+[native:GPIO input]
+Rôle : lit une broche GPIO multipurpose et la sort comme valeur de contrôle (0 ou 1 par broche, ou un code) ; la broche doit être configurée en entrée GPIO dans Hardware.
+Entrées : aucune.
+Sorties : MP0 (le niveau lu, ou un code si Output = One code).
+Réglages : Bit (0 à 27, position du bit dans le mot de sortie) ; Pins (1 à 12), Pin 1 (MP0…MP11), Output (One level per pin / One code).
+
+[native:GPIO code]
+Rôle : lit plusieurs broches GPIO et les assemble en un nombre (pin k pèse 2^k) : deux broches donnent 0 à 3, par exemple l'index d'un multiplexeur.
+Entrées : aucune.
+Sorties : Code (le nombre lu).
+Réglages : Lowest bit (0 à 27, position du bit de poids faible) ; Pins (1 à 12), Pin 1 / Pin 2 (MP0…MP11), Output (One code).
+
+[native:GPIO output]
+Rôle : pilote une broche GPIO multipurpose à partir d'un signal : la broche suit le niveau de l'entrée, ou passe à 1 au-dessus d'un seuil (Compare) ; la broche doit être configurée en sortie GPIO dans Hardware.
+Entrées : Input.
+Sorties : aucune (la sortie physique est la broche MP).
+Réglages : Pin (MP0…MP11), Compare (piloter la broche au-dessus du seuil au lieu de suivre l'entrée), Threshold (seuil de comparaison, -1 à +1 FS).
