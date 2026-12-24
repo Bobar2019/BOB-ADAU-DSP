@@ -921,7 +921,12 @@ pub(crate) fn tool_item(ui: &mut egui::Ui, label: &str, spawn: Spawn, hover: Opt
 fn tool_item_rich(ui: &mut egui::Ui, label: egui::RichText, spawn: Spawn, hover: Option<&str>) -> bool {
     let mut resp = ui.add(egui::Button::new(label).wrap().sense(Sense::click_and_drag()));
     if let Some(h) = hover {
-        resp = resp.on_hover_text(h);
+        let rect = resp.rect;
+        resp = resp.on_hover_ui(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.add(egui::Label::new(h));
+            help::remember_visible_tooltip(ui.ctx(), rect, h);
+        });
     }
     if resp.dragged() || resp.drag_started() {
         resp.dnd_set_drag_payload(spawn);

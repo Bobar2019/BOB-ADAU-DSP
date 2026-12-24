@@ -1080,6 +1080,9 @@ impl App {
     /// pass): the Simulation and pop-out windows live on their own, and what the main window's pass
     /// would do for them is done here.
     fn logic(&mut self, ctx: &egui::Context) {
+        if help::copy_tooltip_on_space(ctx).is_some() {
+            self.set_status("Tooltip copied to the clipboard.");
+        }
         self.poll_file_dialog();
         self.simulation_logic();
         if popout::same_pass(&mut self.logic_time, ctx.input(|i| i.time)) {
