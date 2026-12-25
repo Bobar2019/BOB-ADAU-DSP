@@ -4,7 +4,7 @@
 /// `(label, value)` rows: the build, then the system it runs on.
 pub(crate) fn rows() -> Vec<(&'static str, String)> {
     vec![
-        ("Version", env!("CARGO_PKG_VERSION").to_string()),
+        ("Version", crate::APP_VERSION.to_string()),
         ("Commit", format!("{} ({})", env!("ADAU_BUILD_COMMIT"), env!("ADAU_BUILD_COMMIT_DATE"))),
         ("Build", format!("{} {}", env!("ADAU_BUILD_TARGET"), env!("ADAU_BUILD_PROFILE"))),
         ("Compiler", env!("ADAU_BUILD_RUSTC").to_string()),
@@ -131,7 +131,7 @@ mod tests {
         let rows = super::rows();
         assert!(rows.iter().all(|(_, v)| !v.trim().is_empty()), "{rows:?}");
         let t = super::text(&rows);
-        assert!(t.starts_with(&format!("Version: {}\n", env!("CARGO_PKG_VERSION"))), "{t}");
+        assert!(t.starts_with(&format!("Version: {}\n", crate::APP_VERSION)), "{t}");
         assert!(t.contains("Commit: ") && t.contains("Build: "));
     }
 }

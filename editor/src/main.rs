@@ -18,6 +18,13 @@ use sigma100::tcp::{Framing, TcpConfig};
 use sigma100::{catalog, compile, params};
 use std::sync::{Arc, Mutex};
 
+/// Application name shown in window titles, the About window and tooltips.
+pub const APP_NAME: &str = "BOB-ADAU-DSP";
+/// Application version from `editor/Cargo.toml`, shown in titles, the status bar and About.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Project home page, linked from the status-bar version tooltip.
+pub const REPO_URL: &str = "https://github.com/Bobar2019/BOB-ADAU-DSP";
+
 mod build_info;
 mod canvas;
 mod demos;
@@ -129,6 +136,11 @@ fn main() {
             web_sys::console::error_1(&"BOB-ADAU-DSP: canvas #bob_adau_dsp_canvas not found".into());
             return;
         };
+        // The tab title starts with the app name and version; `update_title` then adds the
+        // document name and its unsaved marker.
+        if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+            doc.set_title(&format!("{APP_NAME} v{APP_VERSION}"));
+        }
         let runner = eframe::WebRunner::new();
         if let Err(e) =
             runner.start(canvas, eframe::WebOptions::default(), Box::new(|cc| make_app(cc, None))).await
@@ -190,8 +202,9 @@ fn run(
         viewport = viewport.with_icon(icon);
     }
     let opts = eframe::NativeOptions { viewport, multisampling, ..Default::default() };
+    let title = format!("{APP_NAME} v{APP_VERSION}");
     eframe::run_native(
-        "BOB-ADAU-DSP",
+        &title,
         opts,
         Box::new(move |cc| {
             started.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -246,6 +259,18 @@ fn status_colors(s: &str) -> (Color32, Color32) {
     } else {
         (Color32::from_gray(210), Color32::from_gray(120)) // neutral info
     }
+}
+
+/// Discreet version label at the far right of the status bar: `v0.1.0` on desktop, `v0.1.0 (Web)`
+/// in the browser. Hovering shows the full app name, version and repository link.
+fn version_label(ui: &mut egui::Ui) {
+    let text = if cfg!(target_arch = "wasm32") {
+        format!("v{APP_VERSION} (Web)")
+    } else {
+        format!("v{APP_VERSION}")
+    };
+    let tip = format!("{APP_NAME} v{APP_VERSION}\n{REPO_URL}\nBuild information: Help ▸ About");
+    ui.add(egui::Label::new(egui::RichText::new(text).weak().small())).on_hover_text(tip);
 }
 
 /// Param-RAM polling worker: snapshot channel + stop flag.
@@ -1134,8 +1159,11 @@ impl App {
                     self.status_flash = None;
                 }
             }
-            // The status message fills the bar; the Free Space indicator sits at its far right.
+            // The status message fills the bar; the version label sits at the very far right, the
+            // Free Space indicator just before it.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                version_label(ui);
+                ui.add_space(10.0);
                 free_space_widget(&self.memory, ui);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add(egui::Label::new(egui::RichText::new(&self.status).color(fg)).truncate());

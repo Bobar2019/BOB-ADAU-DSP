@@ -959,12 +959,20 @@ impl App {
             });
     }
 
-    /// Keep the window title in sync with the document name + unsaved marker.
+    /// Keep the window title (and, in the browser, the tab title) in sync with the document name,
+    /// the unsaved marker and the app version.
     pub(crate) fn update_title(&mut self, ctx: &egui::Context) {
-        let title =
-            format!("{}{} — BOB-ADAU-DSP", if self.title_dirty() { "• " } else { "" }, self.doc_name());
+        let title = format!(
+            "{}{} — {APP_NAME} v{APP_VERSION}",
+            if self.title_dirty() { "• " } else { "" },
+            self.doc_name()
+        );
         if title != self.title_shown {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            #[cfg(target_arch = "wasm32")]
+            if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+                doc.set_title(&title);
+            }
             self.title_shown = title;
         }
     }

@@ -463,7 +463,7 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.heading(format!("BOB-ADAU-DSP {}", env!("CARGO_PKG_VERSION")));
+                ui.heading(format!("{APP_NAME} {APP_VERSION}"));
                 ui.label(
                     "Schematic editor, compiler and flasher for the Analog Devices ADAU1701 (Sigma100) DSP.",
                 );

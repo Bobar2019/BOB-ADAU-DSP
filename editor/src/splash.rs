@@ -255,11 +255,7 @@ impl Splash {
                             .corner_radius(egui::CornerRadius::same(9))
                             .inner_margin(Margin::symmetric(8, 2))
                             .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                                        .size(11.0)
-                                        .color(MUTED),
-                                );
+                                ui.label(RichText::new(format!("v{APP_VERSION}")).size(11.0).color(MUTED));
                             });
                     });
                 });
