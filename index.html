@@ -30,6 +30,7 @@
   </head>
   <body>
     <canvas id="bob_adau_dsp_canvas"></canvas>
-    <link data-trunk rel="rust" href="editor/Cargo.toml" data-bin="bob-adau-dsp" data-wasm-opt="z" />
+    <!-- No data-wasm-opt: Rust 1.101 emits bulk-memory / nontrapping-float-to-int instructions that older wasm-opt builds reject. -->
+    <link data-trunk rel="rust" href="editor/Cargo.toml" data-bin="bob-adau-dsp" />
   </body>
 </html>
