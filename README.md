@@ -125,6 +125,18 @@ More in [FLASHING.md](docs/FLASHING.md) and [HARDWARE.md](docs/HARDWARE.md).
   parameter values, crossover/EQ settings, hardware registers; byte-exact program when every cell
   is supported, an import report otherwise
 
+## Tools
+
+- **Free Space monitor**: live display of the Program, Parameter and Data RAM words left while you
+  edit (debounced silent recompile, shown in the status bar with a detailed tooltip)
+- **Vector PDF export**: exports the schematic as a vector PDF (crisp lines and text at any zoom)
+  with the compiled memory figures in the footer
+- **`PARAM ESP` JSON export**: writes `bob_dsp_config.json` (schema v1) for an ESP32 web interface
+  — tunable blocks, Parameter RAM addresses and defaults, live-meter capture words; see the
+  [format specification](docs/PARAM-ESP-FORMAT.md)
+- **Connection tutorial splash**: step-by-step ICP3 programmer and APM2 board connection walkthrough
+  shown at startup, reopenable from the Help menu and hideable
+
 ## Project files
 
 `.adauproj` is [MessagePack](https://msgpack.org) with named fields, so any language can read and

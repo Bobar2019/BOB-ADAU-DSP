@@ -29,6 +29,7 @@ pub mod delay;
 pub mod device;
 pub mod download;
 pub mod dspproj;
+pub mod esp_config;
 pub mod filter;
 pub mod fixed;
 pub mod hardware;

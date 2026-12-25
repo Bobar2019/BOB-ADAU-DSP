@@ -25,6 +25,8 @@ pub(crate) enum FileFor {
     },
     Export,
     Render,
+    Pdf,
+    Esp,
 }
 
 pub(crate) const SC_NEW: egui::KeyboardShortcut =
@@ -249,6 +251,84 @@ impl App {
         });
     }
 
+    /// Export the schematic currently shown as a vector PDF: ask for a file (`<project>.pdf` by
+    /// default) and write it once the dialog closes (see [`App::pdf_to_file`]).
+    pub(crate) fn export_pdf(&mut self) {
+        let ext = format!(".{}", project::EXTENSION);
+        let stem = self.doc_name();
+        let stem = stem.strip_suffix(&ext).unwrap_or(&stem);
+        let name = format!("{stem}.pdf");
+        let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+        self.ask_path(FileFor::Pdf, move || {
+            let mut dlg = rfd::FileDialog::new()
+                .set_title("Export schematic as PDF")
+                .add_filter("PDF document", &["pdf"])
+                .set_file_name(name);
+            if let Some(dir) = dir {
+                dlg = dlg.set_directory(dir);
+            }
+            dlg.save_file()
+        });
+    }
+
+    /// Write the current schematic's vector PDF to `path` (forcing a `.pdf` extension).
+    pub(crate) fn pdf_to_file(&mut self, mut path: std::path::PathBuf) {
+        if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("pdf")) {
+            path.set_extension("pdf");
+        }
+        match crate::pdf_export::export_pdf_to(self, &path) {
+            Ok(n) => self.set_status(format!("Exported PDF {} ({n} bytes)", path.display())),
+            Err(e) => self.set_status(format!("PDF export failed: {e}")),
+        }
+    }
+
+    /// Compile the schematic and export its ESP32 JSON configuration (`<project>_esp.json` by
+    /// default): ask for a file and write it once the dialog closes (see
+    /// [`App::param_esp_to_file`]).
+    pub(crate) fn export_param_esp(&mut self) {
+        // Always recompile: `last` can predate edits made since the last Compile.
+        self.compile();
+        if self.last.is_none() {
+            return; // compile() already put the error in the status bar
+        }
+        let ext = format!(".{}", project::EXTENSION);
+        let stem = self.doc_name();
+        let stem = stem.strip_suffix(&ext).unwrap_or(&stem);
+        let name = format!("{stem}_esp.json");
+        let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+        self.ask_path(FileFor::Esp, move || {
+            let mut dlg = rfd::FileDialog::new()
+                .set_title("Export ESP32 JSON configuration")
+                .add_filter("JSON", &["json"])
+                .set_file_name(name);
+            if let Some(dir) = dir {
+                dlg = dlg.set_directory(dir);
+            }
+            dlg.save_file()
+        });
+    }
+
+    /// Compile the current schematic and write its ESP32 JSON configuration to `path` (forcing a
+    /// `.json` extension).
+    pub(crate) fn param_esp_to_file(&mut self, mut path: std::path::PathBuf) {
+        if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("json")) {
+            path.set_extension("json");
+        }
+        // The design may have been edited while the dialog was open: export what it is now.
+        self.compile();
+        let Some(p) = self.last.clone() else {
+            return; // compile() already put the error in the status bar
+        };
+        let (json, controls, meters) = self.esp_config_json(&p);
+        match project::write_atomic(&path, json.as_bytes()) {
+            Ok(()) => self.set_status(format!(
+                "Exported ESP config {} ({controls} controls, {meters} meters)",
+                path.display()
+            )),
+            Err(e) => self.set_status(format!("PARAM ESP export failed: {e}")),
+        }
+    }
+
     // ---- Project documents (see `project.rs` for the file format) ----
 
     pub(crate) fn to_doc(&self) -> project::ProjectFile {
@@ -406,6 +486,7 @@ impl App {
         self.meters = false;
         self.meter_layout_sig = 0;
         self.vu_peak.clear();
+        self.memory = MemoryWatch::default();
         self.needs_fit = true;
     }
 
@@ -594,6 +675,10 @@ impl App {
             (FileFor::Export, None) => self.set_status("Export cancelled (no folder chosen)."),
             (FileFor::Render, Some(path)) => self.render_to_file(path),
             (FileFor::Render, None) => self.set_status("Render cancelled (no file chosen)."),
+            (FileFor::Pdf, Some(path)) => self.pdf_to_file(path),
+            (FileFor::Pdf, None) => self.set_status("PDF export cancelled (no file chosen)."),
+            (FileFor::Esp, Some(path)) => self.param_esp_to_file(path),
+            (FileFor::Esp, None) => self.set_status("PARAM ESP export cancelled (no file chosen)."),
         }
     }
 
@@ -707,6 +792,14 @@ impl App {
         if item(ui, "Export .dat + EEPROM + PARAM.h…", None) {
             ui.close();
             self.export();
+        }
+        if item(ui, "Export PDF…", None) {
+            ui.close();
+            self.export_pdf();
+        }
+        if item(ui, "Export PARAM ESP…", None) {
+            ui.close();
+            self.export_param_esp();
         }
         ui.separator();
         if item(ui, "Quit", None) {

@@ -400,6 +400,14 @@ impl App {
             self.set_help_fr(fr);
         }
         ui.separator();
+        if ui
+            .button("Tutoriel de connexion (ICP3 & APM2)")
+            .on_hover_text("Rouvrir le tutoriel de connexion et réactiver son affichage au démarrage.")
+            .clicked()
+        {
+            ui.close();
+            self.open_splash_tutorial();
+        }
         if ui.button("Keyboard & Mouse Shortcuts").clicked() {
             ui.close();
             self.shortcuts_open = true;

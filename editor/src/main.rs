@@ -34,12 +34,15 @@ mod hardware_panel;
 mod help;
 mod history;
 mod import;
+mod memory;
 mod monitor;
 mod native;
 mod native_crossover;
 mod native_mixer;
 mod node;
+mod param_esp;
 mod param_h;
+mod pdf_export;
 mod pins;
 mod popout;
 mod project;
@@ -52,6 +55,7 @@ mod route;
 mod selector;
 mod settings;
 mod simulation;
+mod splash;
 mod switch;
 mod switch_native;
 mod toolbox;
@@ -64,6 +68,7 @@ use document::*;
 use families::*;
 use group::*;
 use hardware_panel::*;
+use memory::*;
 use monitor::*;
 use node::*;
 use pins::*;
@@ -284,6 +289,8 @@ struct App {
     shortcuts_open: bool,
     /// The last SigmaStudio import's report (file name, warnings), shown until dismissed.
     import_report: Option<(String, Vec<String>)>,
+    /// Startup connection tutorial (ICP3 & APM2) modal state.
+    splash: splash::Splash,
     /// Pop-out viewports with a pointer held or a text field active as of their last pass, so the
     /// undo recorder doesn't commit a half-finished interaction happening outside the main window.
     busy_viewports: std::collections::HashSet<egui::ViewportId>,
@@ -444,6 +451,8 @@ struct App {
     /// Peak-hold state of each LevelMeter block's VU bar, keyed by node id (see
     /// [`canvas::PeakHold`]); the canvas updates it each frame the meter has a reading.
     vu_peak: std::collections::HashMap<u32, canvas::PeakHold>,
+    /// Live Free Space indicator state: debounced silent local recompiles (see `memory`).
+    memory: MemoryWatch,
 }
 
 impl App {
@@ -499,6 +508,7 @@ impl App {
             about_info: Vec::new(),
             shortcuts_open: false,
             import_report: None,
+            splash: splash::Splash::new(settings::load_show_splash()),
             busy_viewports: std::collections::HashSet::new(),
             logic_time: None,
             dev: Arc::new(Mutex::new(None)),
@@ -560,6 +570,7 @@ impl App {
             meter_job: None,
             meter_layout_sig: 0,
             vu_peak: std::collections::HashMap::new(),
+            memory: MemoryWatch::default(),
         };
         let mut app = app;
         app.saved_sig = app.doc_sig();
@@ -1034,6 +1045,16 @@ impl App {
                 if ui.button("Fit").clicked() {
                     self.needs_fit = true;
                 }
+                if ui.button("PDF").on_hover_text("Exporter le schéma en PDF vectoriel").clicked() {
+                    self.export_pdf();
+                }
+                if ui
+                    .button("PARAM ESP")
+                    .on_hover_text("Exporter la configuration JSON pour l'ESP32 BOB-DSP")
+                    .clicked()
+                {
+                    self.export_param_esp();
+                }
                 ui.separator();
 
                 self.device_controls(ui, ctx);
@@ -1062,7 +1083,13 @@ impl App {
                     self.status_flash = None;
                 }
             }
-            ui.add(egui::Label::new(egui::RichText::new(&self.status).color(fg)).truncate());
+            // The status message fills the bar; the Free Space indicator sits at its far right.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                free_space_widget(&self.memory, ui);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(&self.status).color(fg)).truncate());
+                });
+            });
         });
     }
 }
@@ -1208,6 +1235,10 @@ impl App {
         // thread while Meters is on + a device is present (shares the one USBi handle). ----
         self.meters_tick(ctx);
 
+        // ---- Free Space indicator: debounced silent local recompile of the schematic (never
+        // touches the device, the last download or the status message). ----
+        self.memory_tick(ctx);
+
         self.status_bar(root);
 
         self.toolbox_panel(root);
@@ -1233,6 +1264,9 @@ impl App {
 
         // After every edit of the frame: commit a settled change as one undo step.
         self.history_tick(ctx);
+
+        // Last, so the modal sits above everything else and dims the whole window at startup.
+        self.splash_window(ctx);
     }
 }
 

@@ -1395,7 +1395,7 @@ impl ReadbackPoint {
 /// ADAU1701 Data Capture register (`0x081A`) actually latches for that instruction: the chip
 /// answers at `program step + 4` (measured on a real board: a producer at PC 38 captured at
 /// PC 42, and one at PC 84 at PC 88, RS=2; independent of the program's length).
-const DATA_CAPTURE_PC_OFFSET: u16 = 4;
+pub(crate) const DATA_CAPTURE_PC_OFFSET: u16 = 4;
 
 /// The Data Capture setting for the value stored to data-RAM address `addr` within one cell's
 /// program steps `[start, end)`: the step of the instruction that produced the stored accumulator
@@ -1489,6 +1489,19 @@ fn readback_out_pins(cell_type: &str) -> Option<&'static [(u16, &'static str, Re
 }
 
 impl CompiledProgram {
+    /// Program words the design actually uses: the sum of every cell's instruction cost. The
+    /// `program` vector itself is NOP-padded to [`crate::asm::PROGRAM_SIZE`] words, so resource
+    /// indicators must read this accessor rather than `program.len()`.
+    pub fn program_used(&self) -> u16 {
+        self.cell_cost.iter().fold(0u16, |acc, c| acc.saturating_add(c.instructions))
+    }
+
+    /// Parameter-RAM (coeff) words used — the read-only accessor mirroring [`Self::coeff_used`]
+    /// and [`Self::program_used`] (the third counter, `data_used`, is a field).
+    pub fn param_used(&self) -> u16 {
+        self.coeff_used
+    }
+
     /// The live-readback taps for the readback-capable cells present in this program (limiter
     /// ratio/active flag, ReadBackAlg output). Each entry is a param-RAM address to poll (via
     /// [`crate::usbi::Usbi::read_words`]) plus how to interpret the 4-byte 5.23 word read there.
