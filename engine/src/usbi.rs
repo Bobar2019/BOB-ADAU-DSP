@@ -44,6 +44,7 @@
 use crate::compile::{decode_capture_5_19, CompiledProgram, CAPTURE0_ADDR, CAPTURE_SETTLE};
 use crate::device::Transfer;
 use crate::download;
+#[cfg(not(target_arch = "wasm32"))]
 use nusb::MaybeFuture; // brings `.wait()` (blocking) into scope for nusb's MaybeFuture returns
 use std::time::Duration;
 
@@ -287,8 +288,10 @@ pub(crate) trait Ep0: Send {
 }
 
 /// The nusb transport: an opened device with interface 0 claimed.
+#[cfg(not(target_arch = "wasm32"))]
 struct NusbEp0(nusb::Interface);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Ep0 for NusbEp0 {
     fn control_out(
         &self,
@@ -347,6 +350,7 @@ pub struct Usbi {
 }
 
 /// Map a nusb open/claim error into a rich [`UsbiError`], detecting the permission case.
+#[cfg(not(target_arch = "wasm32"))]
 fn map_usb_err<E: std::fmt::Display>(e: E) -> UsbiError {
     let s = e.to_string();
     let low = s.to_lowercase();
@@ -361,6 +365,7 @@ fn map_usb_err<E: std::fmt::Display>(e: E) -> UsbiError {
 }
 
 /// The hint surfaced on a permission error: the udev rule on Linux, the driver on Windows.
+#[cfg(not(target_arch = "wasm32"))]
 fn permission_hint() -> String {
     if cfg!(windows) {
         return WINDOWS_DRIVER_HINT.to_string();
@@ -397,21 +402,30 @@ pub enum Presence {
 /// and won't disturb another app that has it open). Returns quickly. On Windows, CyUSB.sys (from
 /// the interface paths alone) is asked first, then nusb.
 pub fn presence(cfg: &UsbiConfig) -> Presence {
-    #[cfg(windows)]
-    let cy = crate::cyusb::scan(cfg.vid, cfg.pid);
-    #[cfg(windows)]
-    if !cy.programmed.is_empty() {
-        return Presence::Present { vid: cfg.vid, pid: cfg.pid, backend: Backend::CyUsb };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = cfg;
+        Presence::Absent
     }
-    let nusb = presence_nusb(cfg);
-    #[cfg(windows)]
-    if cy.bootloader && !matches!(nusb, Presence::Present { .. }) {
-        let (vid, pid) = crate::cyusb::USBI_BOOTLOADER;
-        return Presence::Bootloader { vid, pid, backend: Backend::CyUsb };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        #[cfg(windows)]
+        let cy = crate::cyusb::scan(cfg.vid, cfg.pid);
+        #[cfg(windows)]
+        if !cy.programmed.is_empty() {
+            return Presence::Present { vid: cfg.vid, pid: cfg.pid, backend: Backend::CyUsb };
+        }
+        let nusb = presence_nusb(cfg);
+        #[cfg(windows)]
+        if cy.bootloader && !matches!(nusb, Presence::Present { .. }) {
+            let (vid, pid) = crate::cyusb::USBI_BOOTLOADER;
+            return Presence::Bootloader { vid, pid, backend: Backend::CyUsb };
+        }
+        nusb
     }
-    nusb
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn presence_nusb(cfg: &UsbiConfig) -> Presence {
     let Ok(devices) = nusb::list_devices().wait() else { return Presence::Absent };
     let mut boot = None;
@@ -435,6 +449,7 @@ fn presence_nusb(cfg: &UsbiConfig) -> Presence {
 /// channel receiver that yields the current presence immediately and on every change; `wake` is
 /// called after each send (use it to request a UI repaint, since the change arrives off-thread).
 /// The thread runs until the receiver is dropped.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn watch<W: Fn() + Send + 'static>(cfg: UsbiConfig, wake: W) -> std::sync::mpsc::Receiver<Presence> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -462,27 +477,47 @@ pub fn watch<W: Fn() + Send + 'static>(cfg: UsbiConfig, wake: W) -> std::sync::m
     rx
 }
 
+/// The browser build has no USB stack: there is never a USBi to watch.
+#[cfg(target_arch = "wasm32")]
+pub fn watch<W: Fn() + Send + 'static>(cfg: UsbiConfig, wake: W) -> std::sync::mpsc::Receiver<Presence> {
+    let _ = cfg;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = tx.send(Presence::Absent);
+    wake();
+    rx
+}
+
 /// Find and open the USBi described by `cfg`. On Windows, through CyUSB.sys (SigmaStudio's
 /// driver) when it has the device, else through nusb (WinUSB); elsewhere through nusb, claiming
 /// interface 0.
 pub fn find(cfg: UsbiConfig) -> Result<Usbi, UsbiError> {
-    #[cfg(windows)]
-    match crate::cyusb::open(cfg.vid, cfg.pid) {
-        Ok(dev) => return Ok(Usbi { ep0: Box::new(dev), backend: Backend::CyUsb, cfg }),
-        // CyUSB.sys doesn't have it: try WinUSB.
-        Err(UsbiError::NotFound { .. }) => {}
-        // A bootloader-state USBi under CyUSB.sys is the driver loading its firmware, unless
-        // WinUSB has a programmed one.
-        Err(e @ UsbiError::Bootloader { .. }) => {
-            return find_nusb(cfg).map_err(|n| if matches!(n, UsbiError::NotFound { .. }) { e } else { n });
-        }
-        // CyUSB.sys has it but it can't be used (busy, transfer error): WinUSB can't open a
-        // CyUSB-bound device either, so this is the error to show.
-        Err(e) => return Err(e),
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = cfg;
+        Err(UsbiError::Usb("USB access is not available in the web build — use the macOS/desktop app".into()))
     }
-    find_nusb(cfg)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        #[cfg(windows)]
+        match crate::cyusb::open(cfg.vid, cfg.pid) {
+            Ok(dev) => return Ok(Usbi { ep0: Box::new(dev), backend: Backend::CyUsb, cfg }),
+            // CyUSB.sys doesn't have it: try WinUSB.
+            Err(UsbiError::NotFound { .. }) => {}
+            // A bootloader-state USBi under CyUSB.sys is the driver loading its firmware, unless
+            // WinUSB has a programmed one.
+            Err(e @ UsbiError::Bootloader { .. }) => {
+                return find_nusb(cfg)
+                    .map_err(|n| if matches!(n, UsbiError::NotFound { .. }) { e } else { n });
+            }
+            // CyUSB.sys has it but it can't be used (busy, transfer error): WinUSB can't open a
+            // CyUSB-bound device either, so this is the error to show.
+            Err(e) => return Err(e),
+        }
+        find_nusb(cfg)
+    }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn find_nusb(cfg: UsbiConfig) -> Result<Usbi, UsbiError> {
     let devices = nusb::list_devices().wait().map_err(map_usb_err)?;
     let mut bootloader_seen: Option<(u16, u16)> = None;

@@ -1,6 +1,8 @@
 //! App glue for project documents: File menu, open/save, `.dat` + EEPROM export, unsaved-changes
 //! handling.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
 
 /// A document-level action that replaces (or closes) the current document, so it may first need a
@@ -207,21 +209,29 @@ impl App {
         if self.last.is_none() {
             return; // compile() already put the error in the status bar
         }
-        let start = self
-            .project_path
-            .as_ref()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .or_else(|| std::env::current_dir().ok());
-        self.ask_path(FileFor::Export, move || {
-            let mut dlg = rfd::FileDialog::new().set_title("Export compiled program to folder");
-            if let Some(dir) = start {
-                dlg = dlg.set_directory(dir);
-            }
-            dlg.pick_folder()
-        });
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.set_status("Exporting .dat/EEPROM/PARAM.h is available on the macOS/desktop app.");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let start = self
+                .project_path
+                .as_ref()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .or_else(|| std::env::current_dir().ok());
+            self.ask_path(FileFor::Export, move || {
+                let mut dlg = rfd::FileDialog::new().set_title("Export compiled program to folder");
+                if let Some(dir) = start {
+                    dlg = dlg.set_directory(dir);
+                }
+                dlg.pick_folder()
+            });
+        }
     }
 
     /// Write the compiled program's `.dat` files, EEPROM image and `PARAM.h` into `dir`.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn export_to(&mut self, dir: std::path::PathBuf) {
         // The design may have been edited while the dialog was open: export what it is now.
         self.compile();
@@ -258,20 +268,30 @@ impl App {
         let stem = self.doc_name();
         let stem = stem.strip_suffix(&ext).unwrap_or(&stem);
         let name = format!("{stem}.pdf");
-        let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
-        self.ask_path(FileFor::Pdf, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .set_title("Export schematic as PDF")
-                .add_filter("PDF document", &["pdf"])
-                .set_file_name(name);
-            if let Some(dir) = dir {
-                dlg = dlg.set_directory(dir);
-            }
-            dlg.save_file()
-        });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let bytes = crate::pdf_export::pdf_bytes(self, self.memory.stats(), self.memory.overflow());
+            crate::web_files::download(&name, "application/pdf", &bytes);
+            self.set_status(format!("Exported PDF {name} ({} bytes)", bytes.len()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+            self.ask_path(FileFor::Pdf, move || {
+                let mut dlg = rfd::FileDialog::new()
+                    .set_title("Export schematic as PDF")
+                    .add_filter("PDF document", &["pdf"])
+                    .set_file_name(name);
+                if let Some(dir) = dir {
+                    dlg = dlg.set_directory(dir);
+                }
+                dlg.save_file()
+            });
+        }
     }
 
     /// Write the current schematic's vector PDF to `path` (forcing a `.pdf` extension).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pdf_to_file(&mut self, mut path: std::path::PathBuf) {
         if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("pdf")) {
             path.set_extension("pdf");
@@ -291,25 +311,40 @@ impl App {
         if self.last.is_none() {
             return; // compile() already put the error in the status bar
         }
-        let ext = format!(".{}", project::EXTENSION);
-        let stem = self.doc_name();
-        let stem = stem.strip_suffix(&ext).unwrap_or(&stem);
-        let name = format!("{stem}_esp.json");
-        let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
-        self.ask_path(FileFor::Esp, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .set_title("Export ESP32 JSON configuration")
-                .add_filter("JSON", &["json"])
-                .set_file_name(name);
-            if let Some(dir) = dir {
-                dlg = dlg.set_directory(dir);
-            }
-            dlg.save_file()
-        });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(p) = self.last.clone() else {
+                return;
+            };
+            let (json, controls, meters) = self.esp_config_json(&p);
+            crate::web_files::download("bob_dsp_config.json", "application/json", json.as_bytes());
+            self.set_status(format!(
+                "Exported ESP config bob_dsp_config.json ({controls} controls, {meters} meters)"
+            ));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let ext = format!(".{}", project::EXTENSION);
+            let stem = self.doc_name();
+            let stem = stem.strip_suffix(&ext).unwrap_or(&stem);
+            let name = format!("{stem}_esp.json");
+            let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+            self.ask_path(FileFor::Esp, move || {
+                let mut dlg = rfd::FileDialog::new()
+                    .set_title("Export ESP32 JSON configuration")
+                    .add_filter("JSON", &["json"])
+                    .set_file_name(name);
+                if let Some(dir) = dir {
+                    dlg = dlg.set_directory(dir);
+                }
+                dlg.save_file()
+            });
+        }
     }
 
     /// Compile the current schematic and write its ESP32 JSON configuration to `path` (forcing a
     /// `.json` extension).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn param_esp_to_file(&mut self, mut path: std::path::PathBuf) {
         if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("json")) {
             path.set_extension("json");
@@ -540,7 +575,17 @@ impl App {
                 self.set_status("New project.");
             }
             DocAction::Example(k) => self.open_example(k),
+            #[cfg(target_arch = "wasm32")]
+            DocAction::Open(_) => {
+                if let Some(p) = self.web_pending.take() {
+                    self.open_web_file(&p.name, &p.bytes);
+                } else {
+                    crate::web_files::pick_file(".adauproj,.dspproj");
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             DocAction::Open(Some(path)) => self.open_path(path),
+            #[cfg(not(target_arch = "wasm32"))]
             DocAction::Open(None) => self.ask_path(FileFor::Open, || {
                 rfd::FileDialog::new()
                     .add_filter("adau-editor project", &[project::EXTENSION])
@@ -554,6 +599,7 @@ impl App {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn open_path(&mut self, path: std::path::PathBuf) {
         // Absolute, so later saves go to the same file even if the working directory differs from
         // where a relative command-line path was given.
@@ -588,6 +634,30 @@ impl App {
         }
     }
 
+    /// Open a file chosen in the browser's file picker: a project (`.adauproj`) or an import
+    /// (`.dspproj`). The browser has no filesystem paths, so the name is the document's name.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn open_web_file(&mut self, name: &str, bytes: &[u8]) {
+        if name.to_ascii_lowercase().ends_with(".dspproj") {
+            self.import_dspproj_bytes(name, bytes);
+            return;
+        }
+        match project::ProjectFile::from_bytes(bytes) {
+            Ok(doc) => {
+                let dropped = self.apply_doc(doc);
+                self.project_path = Some(std::path::PathBuf::from(name));
+                self.saved_sig = self.doc_sig();
+                self.reset_history();
+                let mut msg = format!("Opened {name}.");
+                if dropped > 0 {
+                    msg += &format!(" Warning: dropped {dropped} wire(s) pointing at missing nodes/pins.");
+                }
+                self.set_status(msg);
+            }
+            Err(e) => self.set_status(format!("Couldn't open {name}: {e}")),
+        }
+    }
+
     /// Save to the current file, or ask for one if untitled; then run `then` (an action that asked
     /// to save first) if the document was saved.
     pub(crate) fn save_then(&mut self, then: Option<DocAction>) {
@@ -618,20 +688,32 @@ impl App {
             self.doc_name().trim_end_matches(&format!(".{}", project::EXTENSION)),
             project::EXTENSION
         );
-        let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
-        self.ask_path(FileFor::SaveAs { then }, move || {
-            let mut dlg = rfd::FileDialog::new()
-                .add_filter("adau-editor project", &[project::EXTENSION])
-                .set_file_name(name);
-            if let Some(dir) = dir {
-                dlg = dlg.set_directory(dir);
+        #[cfg(target_arch = "wasm32")]
+        {
+            if self.write_to(std::path::PathBuf::from(name)) {
+                if let Some(action) = then {
+                    self.perform(action);
+                }
             }
-            dlg.save_file()
-        });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+            self.ask_path(FileFor::SaveAs { then }, move || {
+                let mut dlg = rfd::FileDialog::new()
+                    .add_filter("adau-editor project", &[project::EXTENSION])
+                    .set_file_name(name);
+                if let Some(dir) = dir {
+                    dlg = dlg.set_directory(dir);
+                }
+                dlg.save_file()
+            });
+        }
     }
 
     /// Show a file dialog (built and run by `dialog`) without blocking the window; the answer is
     /// handled by [`App::poll_file_dialog`] according to `purpose`. One at a time.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn ask_path(
         &mut self,
         purpose: FileFor,
@@ -654,7 +736,9 @@ impl App {
         };
         match (purpose, path) {
             // Open was asked after the unsaved-changes prompt; Import asks now that it has a file.
+            #[cfg(not(target_arch = "wasm32"))]
             (FileFor::Open, Some(path)) => self.open_path(path),
+            #[cfg(not(target_arch = "wasm32"))]
             (FileFor::Import, Some(path)) => self.request(DocAction::Open(Some(path))),
             (FileFor::Open, None) => self.set_status("Open cancelled (no file chosen)."),
             (FileFor::Import, None) => self.set_status("Import cancelled (no file chosen)."),
@@ -671,36 +755,62 @@ impl App {
             (FileFor::SaveAs { .. }, None) => {
                 self.set_status("Save cancelled (no file chosen) — the project is not saved.")
             }
+            #[cfg(not(target_arch = "wasm32"))]
             (FileFor::Export, Some(dir)) => self.export_to(dir),
             (FileFor::Export, None) => self.set_status("Export cancelled (no folder chosen)."),
+            #[cfg(not(target_arch = "wasm32"))]
             (FileFor::Render, Some(path)) => self.render_to_file(path),
             (FileFor::Render, None) => self.set_status("Render cancelled (no file chosen)."),
+            #[cfg(not(target_arch = "wasm32"))]
             (FileFor::Pdf, Some(path)) => self.pdf_to_file(path),
             (FileFor::Pdf, None) => self.set_status("PDF export cancelled (no file chosen)."),
+            #[cfg(not(target_arch = "wasm32"))]
             (FileFor::Esp, Some(path)) => self.param_esp_to_file(path),
             (FileFor::Esp, None) => self.set_status("PARAM ESP export cancelled (no file chosen)."),
+            #[cfg(target_arch = "wasm32")]
+            _ => {}
         }
     }
 
     pub(crate) fn write_to(&mut self, path: std::path::PathBuf) -> bool {
-        let doc = self.to_doc();
-        match doc.save(&path) {
-            Ok(()) => {
-                self.project_path = Some(path.clone());
-                self.saved_sig = self.doc_sig();
-                let recent = self.push_recent(path.clone()).err().unwrap_or_default();
-                self.set_status(format!("Saved {}.{recent}", path.display()));
-                true
-            }
-            Err(e) => {
-                self.set_status(format!("Save failed: {e}"));
-                false
+        #[cfg(target_arch = "wasm32")]
+        {
+            let stem = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("Untitled.{}", project::EXTENSION));
+            let ext = format!(".{}", project::EXTENSION);
+            let name = if stem.to_ascii_lowercase().ends_with(&ext) { stem } else { format!("{stem}{ext}") };
+            let bytes = self.to_doc().to_bytes();
+            crate::web_files::download(&name, "application/octet-stream", &bytes);
+            self.project_path = Some(std::path::PathBuf::from(&name));
+            self.saved_sig = self.doc_sig();
+            self.set_status(format!("Saved {name} (downloaded — the browser keeps its own copy)."));
+            true
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let doc = self.to_doc();
+            match doc.save(&path) {
+                Ok(()) => {
+                    self.project_path = Some(path.clone());
+                    self.saved_sig = self.doc_sig();
+                    let recent = self.push_recent(path.clone()).err().unwrap_or_default();
+                    self.set_status(format!("Saved {}.{recent}", path.display()));
+                    true
+                }
+                Err(e) => {
+                    self.set_status(format!("Save failed: {e}"));
+                    false
+                }
             }
         }
     }
 
     /// Put `path` first in the recent-files list and save it (see [`App::save_recent`] for the
     /// error).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn push_recent(&mut self, path: std::path::PathBuf) -> Result<(), String> {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         self.recent.retain(|p| p != &path);
@@ -775,6 +885,9 @@ impl App {
         });
         if item(ui, "Import SigmaStudio Project…", None) {
             ui.close();
+            #[cfg(target_arch = "wasm32")]
+            crate::web_files::pick_file(".dspproj");
+            #[cfg(not(target_arch = "wasm32"))]
             self.ask_path(FileFor::Import, || {
                 rfd::FileDialog::new().add_filter("SigmaStudio project", &["dspproj"]).pick_file()
             });
@@ -837,6 +950,10 @@ impl App {
                     }
                     if ui.button("Cancel").clicked() {
                         self.confirm = None;
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            self.web_pending = None;
+                        }
                     }
                 });
             });
@@ -927,17 +1044,17 @@ mod tests {
         app.reset_history();
         let bytes = app.to_doc().to_bytes().len();
         let n = 200;
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         for _ in 0..n {
             std::hint::black_box(app.is_dirty());
         }
         let full = t.elapsed() / n;
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         for _ in 0..n {
             std::hint::black_box(app.title_dirty());
         }
         let cached = t.elapsed() / n;
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         for _ in 0..n {
             std::hint::black_box(app.to_doc().to_bytes());
         }

@@ -12,13 +12,6 @@ categories.workspace = true
 publish = false
 
 [dependencies]
-# Pure-Rust cross-platform USB access for driving the ADI "USBi" (and clones).
-# No system USB lib needed on Linux (uses the kernel usbfs directly); on other
-# platforms it uses the OS USB stack — still no C dependency to build.
-nusb = "0.2.5"
-# Minimal async executor + StreamExt to consume nusb's hotplug `Stream` on a worker thread
-# (block_on + .next()); pure Rust, no C deps.
-futures-lite = "2"
 # Native project file format: serde model + MessagePack encoding (compact, schema-less, and
 # trivially readable from Python via the `msgpack` package later).
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +24,17 @@ miniz_oxide = "0.9"
 # without it (see re-oracle/src/lib.rs).
 [dev-dependencies]
 re-oracle = { path = "../re-oracle" }
+
+# USBi access needs an OS USB stack (usbfs, IOKit, WinUSB): the wasm32 browser build has no
+# direct USB access, so the USB transport crates are native-only.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Pure-Rust cross-platform USB access for driving the ADI "USBi" (and clones).
+# No system USB lib needed on Linux (uses the kernel usbfs directly); on other
+# platforms it uses the OS USB stack — still no C dependency to build.
+nusb = "0.2.5"
+# Minimal async executor + StreamExt to consume nusb's hotplug `Stream` on a worker thread
+# (block_on + .next()); pure Rust, no C deps.
+futures-lite = "2"
 
 # Windows: drive the USBi through CyUSB.sys, the driver SigmaStudio installs (src/cyusb.rs), so it
 # needn't be rebound to WinUSB. Same version nusb already pulls in; only the APIs used.

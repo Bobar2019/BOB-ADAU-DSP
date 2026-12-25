@@ -993,7 +993,7 @@ pub(crate) fn tool_leaf(
 /// scrolled into view and highlighted for a moment.
 pub(crate) struct Reveal {
     pub(crate) class: String,
-    pub(crate) since: std::time::Instant,
+    pub(crate) since: web_time::Instant,
 }
 
 /// How long a revealed toolbox entry stays highlighted, and how long its folders are held open and
@@ -1065,7 +1065,7 @@ impl App {
         if self.catalog.iter().any(|e| e.key() == key && !e.available()) {
             self.show_unsupported = true;
         }
-        self.reveal = Some(Reveal { class: key, since: std::time::Instant::now() });
+        self.reveal = Some(Reveal { class: key, since: web_time::Instant::now() });
     }
 
     /// The toolbox entry node `i` comes from: for a native block, the preset its title names (a

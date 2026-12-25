@@ -11,6 +11,8 @@
 //! bumps `FORMAT_VERSION` and ships a converter from the previous version. `version` is checked
 //! on load; a file from a newer, unknown version is refused rather than misread.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use crate::{CrossoverDesign, EqDesign, FoDesign, LimiterDesign, Selector, SwitchDesign};
 use serde::{Deserialize, Serialize};
 
@@ -336,10 +338,12 @@ impl ProjectFile {
         rmp_serde::from_slice(bytes).map_err(LoadError::Decode)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
         write_atomic(path, &self.to_bytes())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(path: &std::path::Path) -> Result<Self, LoadError> {
         let bytes = std::fs::read(path).map_err(LoadError::Io)?;
         Self::from_bytes(&bytes)
@@ -350,6 +354,7 @@ impl ProjectFile {
 /// write a temp file next to it (same directory, so the rename stays on one file system), flush it
 /// to disk, then rename it over `path` (atomic on POSIX; replaces the target on Windows too). On any
 /// failure the temp file is removed and `path` is untouched.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let name = path.file_name().ok_or_else(|| {

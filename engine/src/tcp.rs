@@ -17,13 +17,19 @@
 //! address as SigmaStudio's I2C chip address (`0x68` for the ADAU1701 at 7-bit `0x34`); writes to
 //! the self-boot EEPROM's address (`0xA0`) carry the EEPROM's internal byte address in `addr`.
 
-use crate::compile::{decode_capture_5_19, CompiledProgram, CAPTURE0_ADDR, CAPTURE_SETTLE};
+use crate::compile::CompiledProgram;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::compile::{decode_capture_5_19, CAPTURE0_ADDR, CAPTURE_SETTLE};
 use crate::device::Transfer;
 use crate::download;
 use crate::hardware::HardwareConfig;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::usbi::coalesce_param_bursts;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::{TcpStream, ToSocketAddrs};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -36,6 +42,7 @@ pub const REGISTRATION: [u8; 11] = [27, 0, 64, 6, 0, 1, 1, 1, 0, 0, 1];
 const CMD_DELAY: u8 = 0x04;
 const CMD_WRITE: u8 = 0x09;
 const CMD_READ: u8 = 0x0A;
+#[cfg(not(target_arch = "wasm32"))]
 const CMD_READ_REPLY: u8 = 0x0B;
 
 /// Which SigmaStudio TCP framing the server speaks.
@@ -155,6 +162,7 @@ impl TcpError {
     /// Whether the stream may be out of step with the server after this error (a timeout can leave
     /// a late reply in flight; a broken frame leaves the rest of it): the connection is dropped and
     /// re-opened on the next use.
+    #[cfg(not(target_arch = "wasm32"))]
     fn breaks_stream(&self) -> bool {
         matches!(self, TcpError::Io(_) | TcpError::Protocol(_))
     }
@@ -259,6 +267,7 @@ pub fn encode_delay(micros: u8) -> Vec<u8> {
 }
 
 /// Word size of a control-port address (bytes per auto-increment step).
+#[cfg(not(target_arch = "wasm32"))]
 fn word_size(addr: u16) -> usize {
     if (addr as u32) < download::addr::PROGRAM_RAM {
         4
@@ -274,6 +283,7 @@ fn word_size(addr: u16) -> usize {
 /// Every request goes through `SigmaTcp::io`: on an I/O error or timeout (or a reply that doesn't
 /// follow the protocol) the stream is dropped, because a late reply would otherwise be read as the
 /// answer to the next request. The next use connects again.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct SigmaTcp {
     stream: Mutex<Option<TcpStream>>,
     cfg: TcpConfig,
@@ -282,13 +292,16 @@ pub struct SigmaTcp {
 }
 
 /// Source of stream ids, unique for the whole process.
+#[cfg(not(target_arch = "wasm32"))]
 static NEXT_LINK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+#[cfg(not(target_arch = "wasm32"))]
 fn new_link_id() -> u64 {
     NEXT_LINK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Open a stream to the server described by `cfg` (and send the registration packet if set).
+#[cfg(not(target_arch = "wasm32"))]
 fn open_stream(cfg: &TcpConfig) -> Result<TcpStream, TcpError> {
     let endpoint = cfg.endpoint();
     let fail = |reason: String| TcpError::Connect { endpoint: endpoint.clone(), reason };
@@ -313,11 +326,13 @@ fn open_stream(cfg: &TcpConfig) -> Result<TcpStream, TcpError> {
 }
 
 /// Connect to the server described by `cfg`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn connect(cfg: TcpConfig) -> Result<SigmaTcp, TcpError> {
     let stream = open_stream(&cfg)?;
     Ok(SigmaTcp { stream: Mutex::new(Some(stream)), cfg, link: new_link_id().into() })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SigmaTcp {
     pub fn config(&self) -> &TcpConfig {
         &self.cfg
@@ -610,6 +625,107 @@ impl SigmaTcp {
             }),
             None => Ok(true),
         }
+    }
+}
+
+/// The browser build has no raw TCP socket: the SigmaTCP transport is desktop-only (the web app
+/// will reach boards through the upcoming IP/WebSocket bridge instead).
+#[cfg(target_arch = "wasm32")]
+pub struct SigmaTcp {
+    cfg: TcpConfig,
+    link: std::sync::atomic::AtomicU64,
+}
+
+/// The browser build cannot open a raw TCP connection.
+#[cfg(target_arch = "wasm32")]
+pub fn connect(cfg: TcpConfig) -> Result<SigmaTcp, TcpError> {
+    Err(TcpError::Connect {
+        endpoint: cfg.endpoint(),
+        reason: "TCP/IP is not available in the web build — use the macOS/desktop app".into(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+impl SigmaTcp {
+    pub fn config(&self) -> &TcpConfig {
+        &self.cfg
+    }
+
+    pub fn link_id(&self) -> u64 {
+        self.link.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn is_connected(&self) -> bool {
+        false
+    }
+
+    fn unavailable<T>(&self) -> Result<T, TcpError> {
+        Err(TcpError::Connect {
+            endpoint: self.cfg.endpoint(),
+            reason: "TCP/IP is not available in the web build — use the macOS/desktop app".into(),
+        })
+    }
+
+    pub fn write_register(&self, _reg: u16, _data: &[u8]) -> Result<(), TcpError> {
+        self.unavailable()
+    }
+
+    pub fn write_param_words(&self, _words: &[(u16, [u8; 4])]) -> Result<(), TcpError> {
+        self.unavailable()
+    }
+
+    pub fn write_param_words_server_safeload(&self, _words: &[(u16, [u8; 4])]) -> Result<(), TcpError> {
+        self.unavailable()
+    }
+
+    pub fn delay(&self, _micros: u8) -> Result<(), TcpError> {
+        self.unavailable()
+    }
+
+    pub fn read_words(&self, _addrs: &[u16]) -> Result<Vec<[u8; 4]>, TcpError> {
+        self.unavailable()
+    }
+
+    pub fn read_capture(&self, _capture_word: u16) -> Result<f32, TcpError> {
+        self.unavailable()
+    }
+
+    pub fn read_program_words(&self, _count: usize) -> Result<Vec<[u8; 5]>, TcpError> {
+        self.unavailable()
+    }
+
+    pub fn read_param_words(&self, _count: usize) -> Result<Vec<[u8; 4]>, TcpError> {
+        self.unavailable()
+    }
+
+    pub fn download_live_with(&self, _prog: &CompiledProgram, _hw: &HardwareConfig) -> Result<(), TcpError> {
+        self.unavailable()
+    }
+
+    pub fn download_live_tracked(
+        &self,
+        _prog: &CompiledProgram,
+        _hw: &HardwareConfig,
+        _t: &Transfer,
+    ) -> Result<(), TcpError> {
+        self.unavailable()
+    }
+
+    pub fn write_eeprom_with(&self, _prog: &CompiledProgram, _hw: &HardwareConfig) -> Result<bool, TcpError> {
+        self.unavailable()
+    }
+
+    pub fn write_eeprom_tracked(
+        &self,
+        _prog: &CompiledProgram,
+        _hw: &HardwareConfig,
+        _t: &Transfer,
+    ) -> Result<bool, TcpError> {
+        self.unavailable()
+    }
+
+    pub fn write_eeprom_image(&self, _image: &[u8], _t: &Transfer) -> Result<bool, TcpError> {
+        self.unavailable()
     }
 }
 

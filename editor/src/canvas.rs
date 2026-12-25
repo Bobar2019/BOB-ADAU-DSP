@@ -48,12 +48,12 @@ pub(crate) const PEAK_FALL_DB_PER_SEC: f32 = 24.0;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PeakHold {
     pub(crate) peak_db: f32,
-    pub(crate) held_at: std::time::Instant,
-    pub(crate) last_tick: std::time::Instant,
+    pub(crate) held_at: web_time::Instant,
+    pub(crate) last_tick: web_time::Instant,
 }
 
 impl PeakHold {
-    pub(crate) fn new(now: std::time::Instant, db: f32) -> Self {
+    pub(crate) fn new(now: web_time::Instant, db: f32) -> Self {
         PeakHold { peak_db: db, held_at: now, last_tick: now }
     }
 
@@ -62,7 +62,7 @@ impl PeakHold {
     /// elapsed since the peak was set, the peak falls toward `current_db` at
     /// [`PEAK_FALL_DB_PER_SEC`]. Returns true while the peak sits above the live reading (held or
     /// still falling), i.e. the caller should keep repainting until it settles.
-    pub(crate) fn update(&mut self, current_db: f32, now: std::time::Instant) -> bool {
+    pub(crate) fn update(&mut self, current_db: f32, now: web_time::Instant) -> bool {
         // A non-finite reading (no signal at all) is floor level, so a silence can't make the
         // peak fall forever.
         let current_db = if current_db.is_finite() { current_db } else { -120.0 };
@@ -849,7 +849,7 @@ impl App {
                 // while it sits above the reading.
                 let peak = match db {
                     Some(cur) => {
-                        let now = std::time::Instant::now();
+                        let now = web_time::Instant::now();
                         let h =
                             self.vu_peak.entry(self.nodes[i].id).or_insert_with(|| PeakHold::new(now, cur));
                         if h.update(cur, now) {

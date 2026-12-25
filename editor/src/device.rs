@@ -1,6 +1,8 @@
 //! Device access over the USBi or SigmaTCP (Wi-Fi bridge): flashing, live parameter tuning, meters,
 //! presence/probe, and the connection setting.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
 use sigma100::device::Transfer;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -122,7 +124,7 @@ pub(crate) const EEPROM_STOP_WARNING: &str = "Stop writing? The EEPROM will be l
 pub(crate) struct TransferUi {
     /// Write EEPROM was clicked once: when, and the document signature then. It disarms after
     /// [`EEPROM_ARM_TIMEOUT`] or on any document edit.
-    pub(crate) armed: Option<(std::time::Instant, u64)>,
+    pub(crate) armed: Option<(web_time::Instant, u64)>,
     /// Shown in the Device area until the next successful EEPROM write ([`EEPROM_PARTIAL`]).
     pub(crate) warning: Option<String>,
     pub(crate) prompt: Option<TransferPrompt>,
@@ -284,6 +286,10 @@ impl App {
     /// True when device actions can be attempted: a USBi is plugged in, or a TCP board is configured
     /// (whether it answers is only known once we connect).
     pub(crate) fn device_available(&self) -> bool {
+        if cfg!(target_arch = "wasm32") {
+            // The browser build has no USB or raw TCP access.
+            return false;
+        }
         match &self.connection {
             Connection::Usbi(_) => matches!(self.dev_present, sigma100::usbi::Presence::Present { .. }),
             Connection::Tcp(_) | Connection::Sim(_) => true,
@@ -434,6 +440,10 @@ impl App {
             + Send
             + 'static,
     {
+        if cfg!(target_arch = "wasm32") {
+            self.set_status("Downloading to a board is available on the macOS/desktop app.");
+            return;
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let done = Arc::new(AtomicUsize::new(0));
         let total = Arc::new(AtomicUsize::new(0));
@@ -758,7 +768,7 @@ impl App {
                 if sig != self.live_sig {
                     self.live_sig = sig;
                     self.live_pending = Some(cand);
-                    self.live_dirty_since = Some(std::time::Instant::now());
+                    self.live_dirty_since = Some(web_time::Instant::now());
                 }
             }
             Err(e) => {
@@ -791,6 +801,9 @@ impl App {
     /// Spawn the worker that pushes `cand` to the device: a full download if the layout changed vs
     /// what's on the device (topology edit) or there's no baseline yet, else a param-diff write.
     pub(crate) fn spawn_live_push(&mut self, cand: compile::CompiledProgram) {
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         self.live_job = Some(rx);
         // Capture the node set being pushed now; adopted into `on_device` when the push succeeds.
@@ -1062,6 +1075,9 @@ impl App {
     /// as on-device. Non-blocking: the read runs on a worker; the match is recomputed only when the
     /// graph topology changes (see [`Self::graph_topo_sig`]).
     pub(crate) fn probe_device(&mut self, ctx: &egui::Context, present: bool) {
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         // 1. Spawn the read-back worker once per connection.
         let busy = self.flash.is_some() || self.live_job.is_some();
         if present && !self.probe_done && self.probe_job.is_none() && !busy {
@@ -1161,6 +1177,9 @@ impl App {
     /// hotplug watcher (event-based; no polling); a TCP board is reported from the last connection
     /// attempt. Also opens/releases the shared handle as Live/Meters need it.
     pub(crate) fn device_indicator(&mut self, ctx: &egui::Context) -> (Color32, String) {
+        if cfg!(target_arch = "wasm32") {
+            return (Color32::from_gray(150), "Hardware: available on the macOS/desktop app".into());
+        }
         use sigma100::usbi::{Backend, Presence};
         let usbi = matches!(self.connection, Connection::Usbi(_));
         // Spawn the hotplug watcher once (now that we have a Context to wake the UI with).
@@ -1326,22 +1345,33 @@ impl App {
             ui.close();
         }
         ui.separator();
-        let mut sim = self.simulation.enabled;
-        if ui
-            .checkbox(&mut sim, "Simulation (no board)")
-            .on_hover_text(
-                "Run the design on the built-in ADAU1701 simulator instead of a board, and hear it: \
-                 audio files, test signals or the system input go in, the outputs play on the system \
-                 output, record to WAV or show on a scope. Download and Live work as with a board.",
-            )
-            .changed()
+        #[cfg(target_arch = "wasm32")]
         {
-            self.set_simulation(sim);
-            ui.close();
+            let mut sim = false;
+            ui.add_enabled(false, egui::Checkbox::new(&mut sim, "Simulation (no board)"))
+                .on_disabled_hover_text("Available on the macOS/desktop app.");
+            ui.add_enabled(false, egui::Button::new("Simulation Panel…"))
+                .on_disabled_hover_text("Available on the macOS/desktop app.");
         }
-        if ui.add_enabled(self.simulation.enabled, egui::Button::new("Simulation Panel…")).clicked() {
-            self.simulation.panel().open = true;
-            ui.close();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut sim = self.simulation.enabled;
+            if ui
+                .checkbox(&mut sim, "Simulation (no board)")
+                .on_hover_text(
+                    "Run the design on the built-in ADAU1701 simulator instead of a board, and hear it: \
+                     audio files, test signals or the system input go in, the outputs play on the system \
+                     output, record to WAV or show on a scope. Download and Live work as with a board.",
+                )
+                .changed()
+            {
+                self.set_simulation(sim);
+                ui.close();
+            }
+            if ui.add_enabled(self.simulation.enabled, egui::Button::new("Simulation Panel…")).clicked() {
+                self.simulation.panel().open = true;
+                ui.close();
+            }
         }
         if cfg!(windows) {
             ui.menu_button("USBi Driver", |ui| self.usbi_driver_menu(ui));
@@ -1391,7 +1421,7 @@ impl App {
     /// walks the driver store, so it's cached for a few seconds.
     fn usbi_driver_status(&mut self) -> usb_driver::Status {
         if self.usbi_driver.as_ref().is_none_or(|(t, _)| t.elapsed().as_secs() >= 3) {
-            self.usbi_driver = Some((std::time::Instant::now(), usb_driver::status()));
+            self.usbi_driver = Some((web_time::Instant::now(), usb_driver::status()));
         }
         self.usbi_driver.as_ref().map(|(_, st)| st.clone()).unwrap_or_default()
     }
@@ -1499,40 +1529,78 @@ impl App {
         if !self.conn_open {
             return;
         }
-        let busy = self.flash.is_some() || self.live_job.is_some();
-        let (usbi_line, driver_hint) = self.usbi_status_lines();
-        let mut open = true;
-        let mut apply = false;
-        egui::Window::new("Connection")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .pivot(egui::Align2::CENTER_TOP)
-            .default_pos(ctx.content_rect().center_top() + egui::vec2(0.0, 60.0))
-            .show(ctx, |ui| {
-                let f = &mut self.conn_form;
-                ui.radio_value(&mut f.tcp, false, "USBi (USB programmer)");
-                ui.indent("usbi_status", |ui| {
-                    ui.label(egui::RichText::new(&usbi_line).weak().small());
-                    if let Some(h) = driver_hint {
-                        ui.label(egui::RichText::new(h).small().color(Color32::from_rgb(230, 200, 60)));
-                    }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut open = true;
+            let mut ws_url = String::new();
+            egui::Window::new("Connection")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .pivot(egui::Align2::CENTER_TOP)
+                .default_pos(ctx.content_rect().center_top() + egui::vec2(0.0, 60.0))
+                .show(ctx, |ui| {
+                    ui.add_enabled(false, egui::RadioButton::new(false, "USBi (USB programmer)"));
+                    ui.indent("usbi_status", |ui| {
+                        ui.label(egui::RichText::new("Available on the macOS/desktop app.").weak().small());
+                    });
+                    ui.add_enabled(false, egui::RadioButton::new(false, "Network bridge (IP / WebSocket)"));
+                    ui.add_enabled(
+                        false,
+                        egui::TextEdit::singleline(&mut ws_url)
+                            .hint_text("ws://192.168.1.50:8086 or wss://dsp.local:8443"),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Direct connection from the browser is in preparation. A future IP/WebSocket \
+                             bridge (ws:// or wss://) will let the web app reach a DSP board through a \
+                             small local bridge.",
+                        )
+                        .weak()
+                        .small(),
+                    );
                 });
-                ui.radio_value(&mut f.tcp, true, "Network (SigmaStudio TCP/IP, e.g. a Wi-Fi bridge)");
-                ui.add_enabled_ui(f.tcp, |ui| {
-                    egui::Grid::new("conn_grid").num_columns(2).show(ui, |ui| {
-                        ui.label("Host");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut f.host).hint_text("192.168.1.50 or dsp.local"),
-                        );
-                        ui.end_row();
-                        ui.label("Port");
-                        ui.add(
-                            egui::DragValue::new(&mut f.port).update_while_editing(false).range(1..=65535),
-                        );
-                        ui.end_row();
-                        ui.label("Framing");
-                        egui::ComboBox::from_id_salt("conn_framing")
+            self.conn_open = open;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let busy = self.flash.is_some() || self.live_job.is_some();
+            let (usbi_line, driver_hint) = self.usbi_status_lines();
+            let mut open = true;
+            let mut apply = false;
+            egui::Window::new("Connection")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .pivot(egui::Align2::CENTER_TOP)
+                .default_pos(ctx.content_rect().center_top() + egui::vec2(0.0, 60.0))
+                .show(ctx, |ui| {
+                    let f = &mut self.conn_form;
+                    ui.radio_value(&mut f.tcp, false, "USBi (USB programmer)");
+                    ui.indent("usbi_status", |ui| {
+                        ui.label(egui::RichText::new(&usbi_line).weak().small());
+                        if let Some(h) = driver_hint {
+                            ui.label(egui::RichText::new(h).small().color(Color32::from_rgb(230, 200, 60)));
+                        }
+                    });
+                    ui.radio_value(&mut f.tcp, true, "Network (SigmaStudio TCP/IP, e.g. a Wi-Fi bridge)");
+                    ui.add_enabled_ui(f.tcp, |ui| {
+                        egui::Grid::new("conn_grid").num_columns(2).show(ui, |ui| {
+                            ui.label("Host");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut f.host)
+                                    .hint_text("192.168.1.50 or dsp.local"),
+                            );
+                            ui.end_row();
+                            ui.label("Port");
+                            ui.add(
+                                egui::DragValue::new(&mut f.port)
+                                    .update_while_editing(false)
+                                    .range(1..=65535),
+                            );
+                            ui.end_row();
+                            ui.label("Framing");
+                            egui::ComboBox::from_id_salt("conn_framing")
                         .selected_text(if f.extended { "Extended (14-byte)" } else { "Classic (ADAU1701)" })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut f.extended, false, "Classic (ADAU1701)").on_hover_text(
@@ -1543,15 +1611,15 @@ impl App {
                                  14-byte headers with 32-bit lengths.",
                             );
                         });
-                        ui.end_row();
-                    });
-                    ui.checkbox(&mut f.server_safeload, "Board performs safeload").on_hover_text(
+                            ui.end_row();
+                        });
+                        ui.checkbox(&mut f.server_safeload, "Board performs safeload").on_hover_text(
                         "Send glitch-free live updates as writes flagged \"safeload\" and let the board do \
                          the safeload, as SigmaStudio's TCP/IP drivers do. Off: the editor writes the \
                          DSP's safeload registers itself, which works with any server that forwards \
                          writes.",
                     );
-                    ui.label(
+                        ui.label(
                         egui::RichText::new(
                             "Write EEPROM sends the self-boot image to the EEPROM address (0xA0); a bridge \
                          can store it and load the DSP at power-up. See the user guide.",
@@ -1559,99 +1627,104 @@ impl App {
                         .weak()
                         .small(),
                     );
-                });
-                ui.separator();
-                ui.label("Self-boot EEPROM (see the part number printed on the chip)");
-                egui::Grid::new("conn_eeprom").num_columns(2).show(ui, |ui| {
-                    let ee = &mut f.eeprom;
-                    ui.label("Size").on_hover_text(
-                        "Capacity of the board's self-boot EEPROM. Write EEPROM refuses an image that \
+                    });
+                    ui.separator();
+                    ui.label("Self-boot EEPROM (see the part number printed on the chip)");
+                    egui::Grid::new("conn_eeprom").num_columns(2).show(ui, |ui| {
+                        let ee = &mut f.eeprom;
+                        ui.label("Size").on_hover_text(
+                            "Capacity of the board's self-boot EEPROM. Write EEPROM refuses an image that \
                          doesn't fit instead of wrapping around and overwriting its start. The ADAU1701 \
                          boards we know use a 24C64 (8 KB) or bigger. Choosing a size sets the safe \
                          default page size and address width for it.",
-                    );
-                    let label = EEPROM_SIZES
-                        .iter()
-                        .find(|(b, _)| *b == ee.size)
-                        .map(|(_, l)| l.to_string())
-                        .unwrap_or_else(|| format!("{} bytes", ee.size));
-                    egui::ComboBox::from_id_salt("conn_eeprom_size").selected_text(label).show_ui(ui, |ui| {
-                        for &(bytes, l) in EEPROM_SIZES {
-                            if ui.selectable_label(ee.size == bytes, l).clicked() && ee.size != bytes {
-                                *ee = EepromSetup::for_size(bytes);
-                            }
-                        }
-                    });
-                    ui.end_row();
-                    ui.label("Page size").on_hover_text(
-                        "The most bytes the chip takes in one write. Default 16 bytes, which every \
+                        );
+                        let label = EEPROM_SIZES
+                            .iter()
+                            .find(|(b, _)| *b == ee.size)
+                            .map(|(_, l)| l.to_string())
+                            .unwrap_or_else(|| format!("{} bytes", ee.size));
+                        egui::ComboBox::from_id_salt("conn_eeprom_size").selected_text(label).show_ui(
+                            ui,
+                            |ui| {
+                                for &(bytes, l) in EEPROM_SIZES {
+                                    if ui.selectable_label(ee.size == bytes, l).clicked() && ee.size != bytes
+                                    {
+                                        *ee = EepromSetup::for_size(bytes);
+                                    }
+                                }
+                            },
+                        );
+                        ui.end_row();
+                        ui.label("Page size").on_hover_text(
+                            "The most bytes the chip takes in one write. Default 16 bytes, which every \
                          24Cxx from 2 KB up accepts (24C64 parts use 32 or 64 depending on the maker). \
                          Too big corrupts the image and fails verification; raising it to the \
                          datasheet's page size is only faster.",
-                    );
-                    egui::ComboBox::from_id_salt("conn_eeprom_page")
-                        .selected_text(format!("{} bytes", ee.page))
-                        .show_ui(ui, |ui| {
-                            for &p in EEPROM_PAGES {
-                                ui.selectable_value(&mut ee.page, p, format!("{p} bytes"));
-                            }
-                        });
-                    ui.end_row();
-                    ui.label("Address").on_hover_text(
-                        "Internal-address width: 1 byte for 24C01..24C16 (2 KB and smaller), 2 bytes \
-                         for 24C32 and bigger.",
-                    );
-                    ui.add_enabled_ui(!f.tcp, |ui| {
-                        egui::ComboBox::from_id_salt("conn_eeprom_addr")
-                            .selected_text(format!(
-                                "{} byte{}",
-                                ee.addr_bytes,
-                                if ee.addr_bytes == 1 { "" } else { "s" }
-                            ))
+                        );
+                        egui::ComboBox::from_id_salt("conn_eeprom_page")
+                            .selected_text(format!("{} bytes", ee.page))
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut ee.addr_bytes, 1, "1 byte");
-                                ui.selectable_value(&mut ee.addr_bytes, 2, "2 bytes");
-                            })
-                    })
-                    .response
-                    .on_disabled_hover_text("Over the network the bridge sends the address itself.");
-                    ui.end_row();
+                                for &p in EEPROM_PAGES {
+                                    ui.selectable_value(&mut ee.page, p, format!("{p} bytes"));
+                                }
+                            });
+                        ui.end_row();
+                        ui.label("Address").on_hover_text(
+                            "Internal-address width: 1 byte for 24C01..24C16 (2 KB and smaller), 2 bytes \
+                         for 24C32 and bigger.",
+                        );
+                        ui.add_enabled_ui(!f.tcp, |ui| {
+                            egui::ComboBox::from_id_salt("conn_eeprom_addr")
+                                .selected_text(format!(
+                                    "{} byte{}",
+                                    ee.addr_bytes,
+                                    if ee.addr_bytes == 1 { "" } else { "s" }
+                                ))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut ee.addr_bytes, 1, "1 byte");
+                                    ui.selectable_value(&mut ee.addr_bytes, 2, "2 bytes");
+                                })
+                        })
+                        .response
+                        .on_disabled_hover_text("Over the network the bridge sends the address itself.");
+                        ui.end_row();
+                    });
+                    if !f.tcp && f.eeprom.addr_bytes == 1 && f.eeprom.size > 2048 {
+                        ui.label(
+                            egui::RichText::new("A 1-byte address reaches 2 KB at most.")
+                                .small()
+                                .color(Color32::from_rgb(230, 200, 60)),
+                        );
+                    }
+                    let valid = !f.tcp || !f.host.trim().is_empty();
+                    let resp = ui.add_enabled(valid && !busy, egui::Button::new("Apply"));
+                    if busy {
+                        resp.on_disabled_hover_text("Wait for the current transfer to finish.");
+                    } else if resp.clicked() {
+                        apply = true;
+                    }
                 });
-                if !f.tcp && f.eeprom.addr_bytes == 1 && f.eeprom.size > 2048 {
-                    ui.label(
-                        egui::RichText::new("A 1-byte address reaches 2 KB at most.")
-                            .small()
-                            .color(Color32::from_rgb(230, 200, 60)),
-                    );
+            if apply {
+                let f = &self.conn_form;
+                let conn = if f.tcp {
+                    let framing = if f.extended { Framing::Extended } else { Framing::Classic };
+                    let mut c = f.eeprom.tcp(TcpConfig::new(f.host.trim(), f.port, framing));
+                    c.server_safeload = f.server_safeload;
+                    Connection::Tcp(c)
+                } else {
+                    Connection::Usbi(f.eeprom.usbi(sigma100::usbi::UsbiConfig::default()))
+                };
+                if conn != self.connection {
+                    self.forget_device_session();
+                    self.connection = conn;
+                    self.dev_error = None;
+                    self.save_connection();
                 }
-                let valid = !f.tcp || !f.host.trim().is_empty();
-                let resp = ui.add_enabled(valid && !busy, egui::Button::new("Apply"));
-                if busy {
-                    resp.on_disabled_hover_text("Wait for the current transfer to finish.");
-                } else if resp.clicked() {
-                    apply = true;
-                }
-            });
-        if apply {
-            let f = &self.conn_form;
-            let conn = if f.tcp {
-                let framing = if f.extended { Framing::Extended } else { Framing::Classic };
-                let mut c = f.eeprom.tcp(TcpConfig::new(f.host.trim(), f.port, framing));
-                c.server_safeload = f.server_safeload;
-                Connection::Tcp(c)
-            } else {
-                Connection::Usbi(f.eeprom.usbi(sigma100::usbi::UsbiConfig::default()))
-            };
-            if conn != self.connection {
-                self.forget_device_session();
-                self.connection = conn;
-                self.dev_error = None;
-                self.save_connection();
+                self.set_status(format!("Connection: {}.", self.connection.label()));
+                open = false;
             }
-            self.set_status(format!("Connection: {}.", self.connection.label()));
-            open = false;
+            self.conn_open = open;
         }
-        self.conn_open = open;
     }
 
     // ---- Device controls — pinned to the right; status fills the gap ----
@@ -1676,15 +1749,23 @@ impl App {
                 }
             } else {
                 let ee_label = if self.xfer.armed.is_some() { "Confirm EEPROM ⚠" } else { "Write EEPROM" };
-                let ee = ui.add_enabled(!busy, egui::Button::new(ee_label)).on_hover_text(
-                    "Write the compiled program to the board's self-boot EEPROM (persistent). \
-                     Click twice to confirm. Tip: Download (live) first to check it works.",
-                );
+                let ee_resp =
+                    ui.add_enabled(!busy && !cfg!(target_arch = "wasm32"), egui::Button::new(ee_label));
+                let ee = if cfg!(target_arch = "wasm32") {
+                    ee_resp.on_disabled_hover_text(
+                        "Writing the board's EEPROM is available on the macOS/desktop app.",
+                    )
+                } else {
+                    ee_resp.on_hover_text(
+                        "Write the compiled program to the board's self-boot EEPROM (persistent). \
+                         Click twice to confirm. Tip: Download (live) first to check it works.",
+                    )
+                };
                 if ee.clicked() {
                     if self.xfer.armed.is_some() {
                         self.write_eeprom();
                     } else {
-                        self.xfer.armed = Some((std::time::Instant::now(), self.doc_sig()));
+                        self.xfer.armed = Some((web_time::Instant::now(), self.doc_sig()));
                         self.set_status(
                             "Write EEPROM armed — click again within 5 s to overwrite the board's \
                              self-boot EEPROM (persistent).",
@@ -1696,13 +1777,22 @@ impl App {
                 if ui.button("Cancel").on_hover_text("Stop the download at the next block.").clicked() {
                     self.request_cancel();
                 }
-            } else if ui
-                .add_enabled(!busy, egui::Button::new("Download (live)"))
-                .on_hover_text("Load the program and parameters into the DSP's RAM and run it.")
-                .clicked()
-            {
-                self.xfer.armed = None;
-                self.download_live();
+            } else {
+                let dl_resp = ui.add_enabled(
+                    !busy && !cfg!(target_arch = "wasm32"),
+                    egui::Button::new("Download (live)"),
+                );
+                let dl = if cfg!(target_arch = "wasm32") {
+                    dl_resp.on_disabled_hover_text(
+                        "Downloading to a board is available on the macOS/desktop app.",
+                    )
+                } else {
+                    dl_resp.on_hover_text("Load the program and parameters into the DSP's RAM and run it.")
+                };
+                if dl.clicked() {
+                    self.xfer.armed = None;
+                    self.download_live();
+                }
             }
             if let Some((_, fraction)) = running {
                 ui.add(
@@ -1736,6 +1826,8 @@ impl App {
                     "Live tuning: send your edits to the running DSP as you make them. \
                  Requires the current design to be Downloaded; adding, removing or rewiring a \
                  block disconnects Live until you Download again."
+                } else if cfg!(target_arch = "wasm32") {
+                    "Live tuning is available on the macOS/desktop app."
                 } else {
                     "Live tuning (connect a USBi + ADAU1701 to enable): sends your edits to \
                  the running DSP."

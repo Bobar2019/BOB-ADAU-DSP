@@ -1,0 +1,12 @@
+# Trunk configuration for local testing (`trunk serve`).
+# `public_url` is deliberately not pinned here: local serving runs at the root, and the GitHub Pages
+# workflow passes `--public-url /BOB-ADAU-DSP/` on the command line.
+
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8080
+open = false

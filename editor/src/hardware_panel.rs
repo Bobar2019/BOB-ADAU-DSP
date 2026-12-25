@@ -1,5 +1,7 @@
 //! The ADAU1701 hardware-configuration window and its persistence.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
 
 /// Short label for a control register in the Hardware panel. Only 0x081C is named confidently (the
@@ -105,6 +107,7 @@ pub(crate) fn control_adc_filter_label(c: u32) -> &'static str {
 const HARDWARE_FILE_VERSION: u32 = 2;
 
 /// True if `hardware.txt` text carries the current format version (see [`HARDWARE_FILE_VERSION`]).
+#[cfg(not(target_arch = "wasm32"))]
 fn is_current_hardware_file(text: &str) -> bool {
     text.lines().filter_map(|l| l.trim().split_once('=')).any(|(k, v)| {
         k.trim() == "version" && v.trim().parse::<u32>().is_ok_and(|v| v >= HARDWARE_FILE_VERSION)
@@ -117,10 +120,17 @@ fn is_current_hardware_file(text: &str) -> bool {
 /// examples and startup begin from it; opening a project never changes it (only **Set as default**
 /// does).
 pub(crate) fn load_default_hardware() -> HardwareConfig {
-    hardware_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .filter(|t| is_current_hardware_file(t))
-        .map_or_else(HardwareConfig::apm2, |t| parse_hardware(&t))
+    #[cfg(target_arch = "wasm32")]
+    {
+        HardwareConfig::apm2()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        hardware_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .filter(|t| is_current_hardware_file(t))
+            .map_or_else(HardwareConfig::apm2, |t| parse_hardware(&t))
+    }
 }
 
 /// Parse `hardware.txt`: one `KEY=VALUE` per line — `version`, `reg.081C=001C` (hex),
@@ -162,11 +172,19 @@ pub(crate) fn hardware_text(hw: &HardwareConfig) -> String {
 
 /// Write `hw` as the user's default (`hardware.txt`).
 fn save_default_hardware(hw: &HardwareConfig) -> Result<(), String> {
-    let path = hardware_path().ok_or("no XDG_CONFIG_HOME / HOME")?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = hw;
+        Err("the default hardware configuration is only saved on the macOS/desktop app".into())
     }
-    std::fs::write(&path, hardware_text(hw)).map_err(|e| e.to_string())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = hardware_path().ok_or("no XDG_CONFIG_HOME / HOME")?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&path, hardware_text(hw)).map_err(|e| e.to_string())
+    }
 }
 
 impl App {

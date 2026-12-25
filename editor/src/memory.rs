@@ -11,7 +11,8 @@
 use super::*;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use std::hash::{Hash, Hasher};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// Capacity of each ADAU1701 memory, in the order the indicator prints them: program words,
 /// parameter RAM (coeff) words, data RAM words.

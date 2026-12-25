@@ -24,7 +24,7 @@ pub(crate) struct History {
     /// undo / redo), so the per-frame unsaved-changes marker costs nothing.
     current_sig: u64,
     /// When the live document was last encoded and compared ([`History::check_due`]).
-    last_check: Option<std::time::Instant>,
+    last_check: Option<web_time::Instant>,
     /// Input arrived somewhere `check_due` doesn't see (a pop-out viewport) since the last check.
     poked: bool,
 }
@@ -42,7 +42,7 @@ impl History {
     pub(crate) fn check_due(
         &mut self,
         input: bool,
-        now: std::time::Instant,
+        now: web_time::Instant,
     ) -> Result<(), std::time::Duration> {
         let input = input || std::mem::take(&mut self.poked);
         match self.last_check {
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn idle_frames_check_at_most_every_idle_check() {
         let mut h = History::default();
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         assert!(h.check_due(false, t0).is_ok(), "the first frame always checks");
         let ms = |n| t0 + std::time::Duration::from_millis(n);
         assert_eq!(h.check_due(false, ms(100)), Err(std::time::Duration::from_millis(150)));

@@ -34,6 +34,7 @@ mod hardware_panel;
 mod help;
 mod history;
 mod import;
+#[cfg(not(target_arch = "wasm32"))]
 mod mac_open;
 mod memory;
 mod monitor;
@@ -55,12 +56,19 @@ mod re_testdata;
 mod route;
 mod selector;
 mod settings;
+#[cfg(not(target_arch = "wasm32"))]
+mod simulation;
+#[cfg(target_arch = "wasm32")]
+#[path = "simulation_web.rs"]
 mod simulation;
 mod splash;
 mod switch;
 mod switch_native;
 mod toolbox;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod usb_driver;
+#[cfg(target_arch = "wasm32")]
+mod web_files;
 
 use canvas::*;
 use designs::*;
@@ -81,6 +89,7 @@ use switch::*;
 use switch_native::*;
 use toolbox::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     // macOS: receive files opened from Finder (double-click) before the event loop runs.
@@ -107,8 +116,53 @@ fn main() -> eframe::Result<()> {
     }
 }
 
+/// Web entry point: run the editor on the page's `<canvas id="bob_adau_dsp_canvas">`.
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use wasm_bindgen::JsCast as _;
+    wasm_bindgen_futures::spawn_local(async {
+        let Some(canvas) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("bob_adau_dsp_canvas"))
+            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        else {
+            web_sys::console::error_1(&"BOB-ADAU-DSP: canvas #bob_adau_dsp_canvas not found".into());
+            return;
+        };
+        let runner = eframe::WebRunner::new();
+        if let Err(e) =
+            runner.start(canvas, eframe::WebOptions::default(), Box::new(|cc| make_app(cc, None))).await
+        {
+            web_sys::console::error_1(&format!("BOB-ADAU-DSP failed to start: {e:?}").into());
+        }
+    });
+}
+
+/// Build the editor for a freshly-created eframe app (desktop window or web canvas).
+fn make_app(
+    cc: &eframe::CreationContext<'_>,
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] open: Option<std::path::PathBuf>,
+) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+    // Dark by default (the hard-coded colours are tuned for it); View ▸ Dark Mode switches it.
+    cc.egui_ctx.set_theme(if load_dark_mode() { egui::Theme::Dark } else { egui::Theme::Light });
+    // Keep egui 0.31's compact control density (0.32+ defaults to roomier buttons); the
+    // toolbox, Favorites and fader strips are laid out around it.
+    cc.egui_ctx.all_styles_mut(|s| {
+        s.spacing.button_padding = egui::vec2(4.0, 1.0);
+        s.spacing.interact_size.y = 18.0;
+    });
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+    let mut app = App::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = open {
+        app.open_path(path);
+    }
+    Ok(Box::new(Shell { app: Arc::new(Mutex::new(app)), window_size: WindowSizeSaver::new() }))
+}
+
 /// Whether `run_native` failed while creating the window / GL context (worth retrying with
 /// simpler GL settings), rather than in the app itself.
+#[cfg(not(target_arch = "wasm32"))]
 fn is_gl_setup_error(e: &eframe::Error) -> bool {
     matches!(
         e,
@@ -121,6 +175,7 @@ fn is_gl_setup_error(e: &eframe::Error) -> bool {
 
 /// Run the editor with `multisampling` MSAA samples (0 = off; depth/stencil stay eframe's
 /// defaults). `started` is set when eframe calls the app creator.
+#[cfg(not(target_arch = "wasm32"))]
 fn run(
     multisampling: u16,
     open: Option<std::path::PathBuf>,
@@ -140,19 +195,7 @@ fn run(
         opts,
         Box::new(move |cc| {
             started.store(true, std::sync::atomic::Ordering::SeqCst);
-            // Dark by default (the hard-coded colours are tuned for it); View ▸ Dark Mode switches it.
-            cc.egui_ctx.set_theme(if load_dark_mode() { egui::Theme::Dark } else { egui::Theme::Light });
-            // Keep egui 0.31's compact control density (0.32+ defaults to roomier buttons); the
-            // toolbox, Favorites and fader strips are laid out around it.
-            cc.egui_ctx.all_styles_mut(|s| {
-                s.spacing.button_padding = egui::vec2(4.0, 1.0);
-                s.spacing.interact_size.y = 18.0;
-            });
-            let mut app = App::new();
-            if let Some(path) = open {
-                app.open_path(path);
-            }
-            Ok(Box::new(Shell { app: Arc::new(Mutex::new(app)), window_size: WindowSizeSaver::new() }))
+            make_app(cc, open)
         }),
     )
 }
@@ -225,7 +268,7 @@ struct App {
     /// The status string last rendered — compared each frame to detect a change (→ flash the bar).
     status_shown: String,
     /// When the status message last changed, for the fade-out highlight in the bottom status bar.
-    status_flash: Option<std::time::Instant>,
+    status_flash: Option<web_time::Instant>,
     catalog: Vec<CatEntry>,
     last: Option<compile::CompiledProgram>,
     pan: Vec2,
@@ -268,6 +311,9 @@ struct App {
     recent: Vec<std::path::PathBuf>,
     /// A document-replacing action awaiting the "save changes?" confirmation.
     confirm: Option<DocAction>,
+    /// A file chosen in the browser's file picker, waiting for `DocAction::Open` to apply it.
+    #[cfg(target_arch = "wasm32")]
+    web_pending: Option<crate::web_files::Picked>,
     /// The main window's open file dialog (run off the UI thread) and what its answer is for.
     file_dialog: Option<file_dialog::Pending<document::FileFor>>,
     /// Set once quitting was confirmed, so the close request is no longer intercepted.
@@ -321,7 +367,7 @@ struct App {
     dev_watch: Option<std::sync::mpsc::Receiver<sigma100::usbi::Presence>>,
     /// Device ▸ USBi driver (Windows): the last driver status read (and when), and an in-flight
     /// elevated switch.
-    usbi_driver: Option<(std::time::Instant, usb_driver::Status)>,
+    usbi_driver: Option<(web_time::Instant, usb_driver::Status)>,
     usbi_driver_job: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     /// In-flight Download / Write EEPROM job (result channel, progress, cancel flag). `Some` = busy.
     flash: Option<device::TransferJob>,
@@ -358,7 +404,7 @@ struct App {
     /// Latest decoded param-RAM snapshot (index = param address; 5.23 value).
     mon_snapshot: Vec<f64>,
     /// Per-address time of last observed change, for the "recently written" highlight.
-    mon_changed: std::collections::HashMap<u16, std::time::Instant>,
+    mon_changed: std::collections::HashMap<u16, web_time::Instant>,
     /// Cached recovery report (from `recover::describe`).
     mon_recover: Option<String>,
     /// One-shot "zero param RAM" write worker result channel.
@@ -396,7 +442,7 @@ struct App {
     live_sig: u64,
     /// When the pending change was first seen; the push fires after a short debounce so dragging a
     /// slider coalesces into one write. `None` = nothing pending.
-    live_dirty_since: Option<std::time::Instant>,
+    live_dirty_since: Option<web_time::Instant>,
     /// In-flight live-push result channel: `Ok(Some(pushed))` on success (the program now on the
     /// device, to diff future edits against), `Ok(None)` shouldn't occur, `Err(msg)` on failure.
     /// Separate from `flash` so a full explicit Download/EEPROM and a live push never alias.
@@ -499,6 +545,8 @@ impl App {
             saved_sig: 0,
             recent: load_recent(),
             confirm: None,
+            #[cfg(target_arch = "wasm32")]
+            web_pending: None,
             file_dialog: None,
             allow_close: false,
             quit_requested: false,
@@ -617,7 +665,7 @@ impl App {
     fn set_status(&mut self, msg: impl Into<String>) {
         let msg = msg.into();
         if msg != self.status_shown || status_is_error(&msg) {
-            self.status_flash = Some(std::time::Instant::now());
+            self.status_flash = Some(web_time::Instant::now());
         }
         self.status_shown = msg.clone();
         self.status = msg;
@@ -1172,10 +1220,22 @@ impl App {
     /// pass): the Simulation and pop-out windows live on their own, and what the main window's pass
     /// would do for them is done here.
     fn logic(&mut self, ctx: &egui::Context) {
-        // Files opened from the OS (macOS Finder double-click): open them like File ▸ Open.
-        mac_open::set_context(ctx.clone());
-        for path in mac_open::take_opened() {
-            self.request(DocAction::Open(Some(path)));
+        // Files opened from the OS (macOS Finder double-click) or the browser's picker: open them
+        // like File ▸ Open.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            mac_open::set_context(ctx.clone());
+            for path in mac_open::take_opened() {
+                self.request(DocAction::Open(Some(path)));
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::web_files::set_context(ctx.clone());
+            if let Some(picked) = crate::web_files::take_picked() {
+                self.web_pending = Some(picked);
+                self.request(DocAction::Open(None));
+            }
         }
         if help::copy_tooltip_on_space(ctx).is_some() {
             self.set_status("Tooltip copied to the clipboard.");

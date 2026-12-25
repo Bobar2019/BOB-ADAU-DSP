@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>BOB-ADAU-DSP</title>
+    <!-- Trunk rewrites asset URLs against the deployment prefix (e.g. /BOB-ADAU-DSP/). -->
+    <base data-trunk-public-url />
+    <link data-trunk rel="copy-file" href="packaging/adau-editor.svg" />
+    <link rel="icon" type="image/svg+xml" href="adau-editor.svg" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #15181e;
+      }
+      #bob_adau_dsp_canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+        outline: none;
+        touch-action: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="bob_adau_dsp_canvas"></canvas>
+    <link data-trunk rel="rust" href="editor/Cargo.toml" data-bin="bob-adau-dsp" data-wasm-opt="z" />
+  </body>
+</html>

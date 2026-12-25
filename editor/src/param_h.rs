@@ -10,6 +10,8 @@
 //! mode (Tools ▸ Compiler) — see `docs/internals/OPTIMISER.md` — so the file is exported together
 //! with the program it describes.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
 use sigma100::fixed::Q5_23;
 use std::collections::HashSet;

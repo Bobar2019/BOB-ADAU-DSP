@@ -21,6 +21,9 @@ pub(crate) fn text(rows: &[(&str, String)]) -> String {
 /// The windowing backend the editor uses (winit takes Wayland when `WAYLAND_DISPLAY` is set, else
 /// X11), then the desktop session it runs in.
 fn display() -> String {
+    if cfg!(target_arch = "wasm32") {
+        return "web browser".to_string();
+    }
     if !cfg!(target_os = "linux") {
         return std::env::consts::OS.to_string();
     }
@@ -111,7 +114,12 @@ fn os_version() -> String {
     format!("macOS {}, {}", v.trim(), std::env::consts::ARCH)
 }
 
-#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+#[cfg(target_arch = "wasm32")]
+fn os_version() -> String {
+    format!("WebAssembly ({})", std::env::consts::ARCH)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "linux", windows, target_os = "macos")))]
 fn os_version() -> String {
     format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
 }

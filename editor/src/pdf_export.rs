@@ -842,6 +842,7 @@ pub(crate) fn pdf_bytes(app: &App, stats: Option<MemStats>, overflow: Option<Mem
 }
 
 /// Write the schematic's PDF to `path`; returns the number of bytes written.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn export_pdf_to(app: &App, path: &std::path::Path) -> Result<usize, String> {
     let bytes = pdf_bytes(app, app.memory.stats(), app.memory.overflow());
     crate::project::write_atomic(path, &bytes).map_err(|e| e.to_string())?;

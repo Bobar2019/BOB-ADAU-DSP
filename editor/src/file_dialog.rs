@@ -5,6 +5,8 @@
 //! dialog is open. Each dialog here runs on its own thread instead; the window that asked polls
 //! [`Pending::poll`] every frame and is woken when the answer arrives.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use std::path::PathBuf;
 use std::sync::mpsc;
 

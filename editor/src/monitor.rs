@@ -1,5 +1,7 @@
 //! The Analyze and param-RAM Monitor windows (schematic recovery from a running board).
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
 
 /// What a one-shot param-RAM read in the Monitor should do with its result.
@@ -82,7 +84,7 @@ impl App {
                 Ok(values) => {
                     self.device_ok();
                     if self.mon_snapshot.len() == values.len() {
-                        let now = std::time::Instant::now();
+                        let now = web_time::Instant::now();
                         for (a, (old, new)) in self.mon_snapshot.iter().zip(&values).enumerate() {
                             if (old - new).abs() > 1e-7 {
                                 self.mon_changed.insert(a as u16, now);
@@ -147,6 +149,10 @@ impl App {
 
     /// Start/stop the background param-RAM poll worker (~4 Hz full-RAM reads).
     pub(crate) fn monitor_set_watch(&mut self, on: bool) {
+        if on && cfg!(target_arch = "wasm32") {
+            self.set_status("Param monitor is available on the macOS/desktop app.");
+            return;
+        }
         if on && self.transfer_busy() {
             return;
         }
@@ -184,6 +190,10 @@ impl App {
     /// Write zeros to the entire param RAM (all 1024 words) on a worker thread. Handy for the
     /// recovery workflow: zero everything, then whatever the MCU re-writes stands out against zero.
     pub(crate) fn monitor_zero(&mut self) {
+        if cfg!(target_arch = "wasm32") {
+            self.set_status("Param monitor is available on the macOS/desktop app.");
+            return;
+        }
         if self.mon_write_job.is_some() || self.transfer_busy() {
             return;
         } // already in flight
@@ -204,6 +214,10 @@ impl App {
     /// Single-shot param-RAM read (NO continuous polling), so it doesn't hold the I2C bus and fight
     /// an MCU that writes on encoder/knob events. `action` decides what happens with the result.
     pub(crate) fn monitor_read_once(&mut self, action: ReadAction) {
+        if cfg!(target_arch = "wasm32") {
+            self.set_status("Param monitor is available on the macOS/desktop app.");
+            return;
+        }
         if self.mon_read_job.is_some() || self.transfer_busy() {
             return;
         }
@@ -522,7 +536,7 @@ impl App {
         }
 
         // Non-zero / recently-changed param table.
-        let now = std::time::Instant::now();
+        let now = web_time::Instant::now();
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::Grid::new("mon-grid").num_columns(3).striped(true).show(ui, |ui| {
                 ui.label(egui::RichText::new("addr").strong());

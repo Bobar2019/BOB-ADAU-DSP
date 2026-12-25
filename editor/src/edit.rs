@@ -97,7 +97,7 @@ impl App {
         if interaction_active(ctx) || !self.busy_viewports.is_empty() {
             return;
         }
-        match self.history.check_due(edit_input(ctx), std::time::Instant::now()) {
+        match self.history.check_due(edit_input(ctx), web_time::Instant::now()) {
             Ok(()) => {
                 let doc = self.to_doc().to_bytes();
                 self.history.observe(doc, true);

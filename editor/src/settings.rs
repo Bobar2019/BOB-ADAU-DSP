@@ -1,5 +1,7 @@
 //! Per-user config files (favorites, recent projects, hardware) under the XDG config dir.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
 
 /// The default Favorites set — a curated selection of genuinely-useful cells, all verified to exist
@@ -18,6 +20,7 @@ pub(crate) const DEFAULT_FAVORITES: &[&str] = &[
     "family:limiter",
 ];
 /// Path to the persisted UI preferences (`key=value` lines), alongside `favorites.txt`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn ui_prefs_path() -> Option<std::path::PathBuf> {
     favorites_path().map(|p| p.with_file_name("ui.txt"))
 }
@@ -49,6 +52,14 @@ const DEVICE_SERVER_SAFELOAD_KEY: &str = "device.server_safeload";
 const LIVE_DIRECT_KEY: &str = "live.direct_writes";
 
 /// A UI preference from `ui.txt` (`key=value`); None if unset or unreadable.
+#[cfg(target_arch = "wasm32")]
+fn load_ui_value(_key: &str) -> Option<String> {
+    // The browser build doesn't persist preferences across sessions yet.
+    None
+}
+
+/// A UI preference from `ui.txt` (`key=value`); None if unset or unreadable.
+#[cfg(not(target_arch = "wasm32"))]
 fn load_ui_value(key: &str) -> Option<String> {
     let text = ui_prefs_path().and_then(|p| std::fs::read_to_string(p).ok())?;
     text.lines()
@@ -58,6 +69,13 @@ fn load_ui_value(key: &str) -> Option<String> {
 }
 
 /// Set UI preferences in `ui.txt`, keeping the other keys.
+#[cfg(target_arch = "wasm32")]
+fn save_ui_values(_entries: &[(&str, String)]) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Set UI preferences in `ui.txt`, keeping the other keys.
+#[cfg(not(target_arch = "wasm32"))]
 fn save_ui_values(entries: &[(&str, String)]) -> std::io::Result<()> {
     let Some(path) = ui_prefs_path() else {
         return Ok(());
@@ -245,6 +263,7 @@ const SIM_JACK_CONNECT_KEY: &str = "sim.jack_connect";
 
 /// The simulation's audio settings from `ui.txt`: (PipeWire / JACK ports instead of a system
 /// device, JACK client name, connect DAC0/DAC1 to the system playback).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_sim_audio() -> (bool, String, bool) {
     (
         load_ui_value(SIM_BACKEND_KEY).as_deref() == Some("jack"),
@@ -253,6 +272,8 @@ pub(crate) fn load_sim_audio() -> (bool, String, bool) {
     )
 }
 
+/// Save the simulation's audio settings to `ui.txt`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn save_sim_audio(jack: bool, client: &str, connect: bool) -> std::io::Result<()> {
     save_ui_values(&[
         (SIM_BACKEND_KEY, if jack { "jack" } else { "system" }.to_string()),
@@ -262,6 +283,7 @@ pub(crate) fn save_sim_audio(jack: bool, client: &str, connect: bool) -> std::io
 }
 
 /// Whether this build can offer named PipeWire / JACK ports (Linux, and a libjack is installed).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn jack_supported() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -280,6 +302,7 @@ pub(crate) fn load_live_safeload() -> bool {
 /// Path to the persisted favorites file, `<config dir>/adau-editor/favorites.txt`; every other
 /// settings file lives next to it. The config dir is `$XDG_CONFIG_HOME`, else `%APPDATA%` (Windows,
 /// where HOME is usually unset), else `$HOME/.config`. None if none of those is set.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn favorites_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     if let Some(dir) = TEST_CONFIG_DIR.with(|d| d.borrow().clone()) {
@@ -304,11 +327,13 @@ thread_local! {
 
 /// Path to the user's default hardware config (`hardware.txt`, alongside `favorites.txt`): what
 /// File ▸ New, the examples and startup begin from. Only **Set as default** writes it.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn hardware_path() -> Option<std::path::PathBuf> {
     favorites_path().map(|p| p.with_file_name("hardware.txt"))
 }
 
 /// Path to the persisted recent-projects list, alongside `favorites.txt`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn recent_path() -> Option<std::path::PathBuf> {
     favorites_path().map(|p| p.with_file_name("recent.txt"))
 }
@@ -316,6 +341,7 @@ pub(crate) fn recent_path() -> Option<std::path::PathBuf> {
 pub(crate) const MAX_RECENT: usize = 10;
 
 /// Load the recent-projects list (one path per line, most recent first); empty if missing.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_recent() -> Vec<std::path::PathBuf> {
     let Some(path) = recent_path() else {
         return Vec::new();
@@ -331,9 +357,16 @@ pub(crate) fn load_recent() -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// Web build: there's no filesystem to remember recent projects in.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_recent() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
 /// Load favorites from `favorites.txt` (one class name or `family:<id>` per line). If the file
 /// exists it OVERRIDES the defaults; if it is missing/unreadable, the defaults are returned. Handled
 /// gracefully.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn load_favorites() -> Vec<String> {
     let defaults = || DEFAULT_FAVORITES.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let Some(path) = favorites_path() else {
@@ -345,9 +378,16 @@ pub(crate) fn load_favorites() -> Vec<String> {
     }
 }
 
+/// Web build: favorites aren't persisted across sessions, so start from the curated defaults.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_favorites() -> Vec<String> {
+    DEFAULT_FAVORITES.iter().map(|s| s.to_string()).collect()
+}
+
 /// Parse `favorites.txt`; a favorited family member (from before families existed) becomes its
 /// family entry, and a native class name (from before presets existed) its default preset, listed
 /// once.
+#[cfg(not(target_arch = "wasm32"))]
 fn favorites_from(text: &str) -> Vec<String> {
     let mut favs: Vec<String> = Vec::new();
     for key in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(toolbox_key) {
@@ -362,20 +402,24 @@ impl App {
     /// Persist the favorites list to `favorites.txt`, creating the config dir if missing. Errors
     /// are surfaced in the status line but never panic.
     pub(crate) fn save_favorites(&mut self) {
-        let Some(path) = favorites_path() else {
-            self.set_status("Favorites not persisted (no XDG_CONFIG_HOME / HOME).");
-            return;
-        };
-        if let Some(dir) = path.parent() {
-            if let Err(e) = std::fs::create_dir_all(dir) {
-                self.set_status(format!("Favorites save failed: {e}"));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = favorites_path() else {
+                self.set_status("Favorites not persisted (no XDG_CONFIG_HOME / HOME).");
                 return;
+            };
+            if let Some(dir) = path.parent() {
+                if let Err(e) = std::fs::create_dir_all(dir) {
+                    self.set_status(format!("Favorites save failed: {e}"));
+                    return;
+                }
+            }
+            let body = self.favorites.join("\n") + "\n";
+            if let Err(e) = std::fs::write(&path, body) {
+                self.set_status(format!("Favorites save failed: {e}"));
             }
         }
-        let body = self.favorites.join("\n") + "\n";
-        if let Err(e) = std::fs::write(&path, body) {
-            self.set_status(format!("Favorites save failed: {e}"));
-        }
+        // The browser build keeps favorites for the session only.
     }
 
     pub(crate) fn save_show_unsupported(&mut self) {
@@ -434,15 +478,22 @@ impl App {
     /// Write the recent-files list. On failure, returns a sentence to append to the status line
     /// (callers set their own status right after, so this doesn't set it itself).
     pub(crate) fn save_recent(&mut self) -> Result<(), String> {
-        let Some(path) = recent_path() else {
-            return Ok(());
-        };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok(())
         }
-        let body: String = self.recent.iter().map(|p| format!("{}\n", p.display())).collect();
-        crate::project::write_atomic(&path, body.as_bytes())
-            .map_err(|e| format!(" ⚠ The recent-files list wasn't updated ({}: {e}).", path.display()))
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = recent_path() else {
+                return Ok(());
+            };
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let body: String = self.recent.iter().map(|p| format!("{}\n", p.display())).collect();
+            crate::project::write_atomic(&path, body.as_bytes())
+                .map_err(|e| format!(" ⚠ The recent-files list wasn't updated ({}: {e}).", path.display()))
+        }
     }
 }
 
@@ -464,7 +515,11 @@ mod tests {
         // The blocks and presets merged into Native.Mixer become the mixer preset doing their job.
         let favs = favorites_from(
             "native:Mixer 2→1\nnative:Stereo mixer 4→2\nnative:Mux\nNative.Mux\nnative:Mux (clickless)\n\
-             native:Demux\nNative.Demux\nNative.Crossfade\nnative:Crossfade\n",
+             native:Demux
+Native.Demux
+Native.Crossfade
+native:Crossfade
+",
         );
         assert_eq!(favs, ["native:Mixer", "native:Source select", "native:Router", "native:Crossfade"]);
         // The 2- and 3-way crossover presets are the one crossover.

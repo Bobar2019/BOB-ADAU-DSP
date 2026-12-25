@@ -6,10 +6,13 @@
 //! with eframe's PNG decoder (already in `Cargo.lock`) and a painted fallback covers a missing or
 //! undecodable image.
 
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
+use eframe::egui::TextureOptions;
 use eframe::egui::{
     Align, Align2, CursorIcon, FontId, Frame, Id, Layout, Margin, RichText, StrokeKind, TextureHandle,
-    TextureOptions,
 };
 
 /// Number of tutorial steps.
@@ -147,16 +150,25 @@ impl Splash {
     /// The decoded texture for step `i`, loaded lazily on first use; `None` when the image is
     /// missing or can't be decoded (the painted fallback then shows instead).
     fn texture(&mut self, ctx: &egui::Context, i: usize) -> Option<TextureHandle> {
-        if !self.attempted[i] {
-            self.attempted[i] = true;
-            if let Ok(icon) = eframe::icon_data::from_png_bytes(STEP_IMAGES[i]) {
-                let size = [icon.width as usize, icon.height as usize];
-                let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
-                let name = format!("splash_step_{}", i + 1);
-                self.textures[i] = Some(ctx.load_texture(name, image, TextureOptions::LINEAR));
-            }
+        #[cfg(target_arch = "wasm32")]
+        {
+            // The PNG decoder (`eframe::icon_data`) is desktop-only: the painted fallback shows.
+            let _ = (ctx, i);
+            None
         }
-        self.textures[i].clone()
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !self.attempted[i] {
+                self.attempted[i] = true;
+                if let Ok(icon) = eframe::icon_data::from_png_bytes(STEP_IMAGES[i]) {
+                    let size = [icon.width as usize, icon.height as usize];
+                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
+                    let name = format!("splash_step_{}", i + 1);
+                    self.textures[i] = Some(ctx.load_texture(name, image, TextureOptions::LINEAR));
+                }
+            }
+            self.textures[i].clone()
+        }
     }
 
     /// Draw the modal if open; returns a status-bar message when saving a preference failed.

@@ -190,13 +190,26 @@ impl App {
     }
 
     /// Import a SigmaStudio project as a new, unsaved document.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn import_dspproj(&mut self, path: std::path::PathBuf) {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let imported = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| dspproj::import(&b));
+        self.finish_import(&name, imported, &path.display().to_string());
+    }
+
+    /// Import a `.dspproj` chosen in the browser's file picker.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn import_dspproj_bytes(&mut self, name: &str, bytes: &[u8]) {
+        self.finish_import(name, dspproj::import(bytes), name);
+    }
+
+    /// Apply an imported SigmaStudio project to the editor (shared by the desktop path and the web
+    /// upload).
+    fn finish_import(&mut self, name: &str, imported: Result<dspproj::Project, String>, shown: &str) {
         let p = match imported {
             Ok(p) => p,
             Err(e) => {
-                self.set_status(format!("Couldn't import {}: {e}", path.display()));
+                self.set_status(format!("Couldn't import {shown}: {e}"));
                 return;
             }
         };
@@ -219,7 +232,7 @@ impl App {
              (Tools ▸ Compiler; untick for a smaller program if no microcontroller tunes the board). \
              Save it to keep it as a BOB-ADAU-DSP project."
         ));
-        self.import_report = (!warnings.is_empty()).then_some((name, warnings));
+        self.import_report = (!warnings.is_empty()).then_some((name.to_string(), warnings));
     }
 
     /// The report of the last import's warnings, until dismissed.
