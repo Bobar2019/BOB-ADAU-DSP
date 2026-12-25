@@ -162,6 +162,97 @@ pub(crate) fn with_fr_enabled(en: &str, fr: Option<&str>) -> String {
     }
 }
 
+/// The tooltip-layer flag: read from the settings file once, then kept in sync by
+/// [`set_enabled`].
+fn enabled_flag() -> &'static AtomicBool {
+    static ENABLED: OnceLock<AtomicBool> = OnceLock::new();
+    ENABLED.get_or_init(|| AtomicBool::new(crate::settings::load_help_fr()))
+}
+
+/// Whether the user enabled the French tooltip layer (`ui.help_fr` in `ui.txt`).
+pub fn is_enabled() -> bool {
+    enabled_flag().load(Ordering::Relaxed)
+}
+
+/// Remember the tooltip-layer choice for the current session (see [`is_enabled`]).
+pub fn set_enabled(on: bool) {
+    enabled_flag().store(on, Ordering::Relaxed);
+}
+
+/// A tooltip drawn on the current pass (toolbox or Properties): its text and the rect of the
+/// hovered item.
+#[derive(Clone)]
+struct VisibleTooltip {
+    rect: egui::Rect,
+    text: String,
+}
+
+impl Default for VisibleTooltip {
+    fn default() -> Self {
+        Self { rect: egui::Rect::NOTHING, text: String::new() }
+    }
+}
+
+fn visible_tooltip_id() -> egui::Id {
+    egui::Id::unique("help_visible_tooltip")
+}
+
+/// Show a tooltip on `resp`: the English text `en` if any, then — while the French layer is
+/// enabled — a `---` separator and the French text `fr` in a lighter grey. Space copies the whole
+/// tooltip (see [`remember_visible_tooltip`]).
+pub(crate) fn hover_with_fr(resp: egui::Response, en: Option<&str>, fr: Option<&str>) -> egui::Response {
+    let en = en.filter(|s| !s.is_empty());
+    let fr = if is_enabled() { fr.filter(|s| !s.is_empty()) } else { None };
+    if en.is_none() && fr.is_none() {
+        return resp;
+    }
+    let rect = resp.rect;
+    resp.on_hover_ui(|ui| {
+        ui.set_max_width(ui.spacing().tooltip_width);
+        if let Some(en) = en {
+            ui.add(egui::Label::new(en));
+        }
+        if let Some(fr) = fr {
+            if en.is_some() {
+                ui.add(egui::Label::new(egui::RichText::new("---").color(ui.visuals().weak_text_color())));
+            }
+            let grey = if ui.visuals().dark_mode { 190 } else { 120 };
+            ui.add(egui::Label::new(egui::RichText::new(fr).color(egui::Color32::from_gray(grey))));
+        }
+        let full = match (en, fr) {
+            (Some(en), Some(fr)) => format!("{en}\n\n---\n\n{fr}"),
+            (Some(en), None) => en.to_owned(),
+            (None, Some(fr)) => fr.to_owned(),
+            (None, None) => String::new(),
+        };
+        remember_visible_tooltip(ui.ctx(), rect, &full);
+    })
+}
+
+/// Remember the tooltip just drawn, so that `copy_tooltip_on_space` can copy it on the next pass.
+/// Called inside `on_hover_ui`, which only runs while the tooltip is actually shown.
+pub(crate) fn remember_visible_tooltip(ctx: &egui::Context, rect: egui::Rect, text: &str) {
+    ctx.data_mut(|d| {
+        d.insert_temp(visible_tooltip_id(), VisibleTooltip { rect, text: text.to_owned() });
+    });
+}
+
+/// If a toolbox tooltip was shown on the previous pass, the pointer is still over its item and
+/// Space is pressed, copy the tooltip text to the clipboard and return it. The key is consumed so
+/// it cannot click a focused button; a focused text edit keeps priority (Space types a space).
+pub(crate) fn copy_tooltip_on_space(ctx: &egui::Context) -> Option<String> {
+    let target = ctx.data_mut(|d| d.remove_temp::<VisibleTooltip>(visible_tooltip_id()))?;
+    let over_item = ctx.pointer_latest_pos().is_some_and(|p| target.rect.contains(p));
+    if !over_item || ctx.text_edit_focused() {
+        return None;
+    }
+    if !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+        return None;
+    }
+    ctx.copy_text(target.text.clone());
+    Some(target.text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,95 +519,4 @@ mod tests {
         .collect();
         assert!(missing.is_empty(), "missing French UI texts: {}", missing.join(", "));
     }
-}
-
-/// The tooltip-layer flag: read from the settings file once, then kept in sync by
-/// [`set_enabled`].
-fn enabled_flag() -> &'static AtomicBool {
-    static ENABLED: OnceLock<AtomicBool> = OnceLock::new();
-    ENABLED.get_or_init(|| AtomicBool::new(crate::settings::load_help_fr()))
-}
-
-/// Whether the user enabled the French tooltip layer (`ui.help_fr` in `ui.txt`).
-pub fn is_enabled() -> bool {
-    enabled_flag().load(Ordering::Relaxed)
-}
-
-/// Remember the tooltip-layer choice for the current session (see [`is_enabled`]).
-pub fn set_enabled(on: bool) {
-    enabled_flag().store(on, Ordering::Relaxed);
-}
-
-/// A tooltip drawn on the current pass (toolbox or Properties): its text and the rect of the
-/// hovered item.
-#[derive(Clone)]
-struct VisibleTooltip {
-    rect: egui::Rect,
-    text: String,
-}
-
-impl Default for VisibleTooltip {
-    fn default() -> Self {
-        Self { rect: egui::Rect::NOTHING, text: String::new() }
-    }
-}
-
-fn visible_tooltip_id() -> egui::Id {
-    egui::Id::unique("help_visible_tooltip")
-}
-
-/// Show a tooltip on `resp`: the English text `en` if any, then — while the French layer is
-/// enabled — a `---` separator and the French text `fr` in a lighter grey. Space copies the whole
-/// tooltip (see [`remember_visible_tooltip`]).
-pub(crate) fn hover_with_fr(resp: egui::Response, en: Option<&str>, fr: Option<&str>) -> egui::Response {
-    let en = en.filter(|s| !s.is_empty());
-    let fr = if is_enabled() { fr.filter(|s| !s.is_empty()) } else { None };
-    if en.is_none() && fr.is_none() {
-        return resp;
-    }
-    let rect = resp.rect;
-    resp.on_hover_ui(|ui| {
-        ui.set_max_width(ui.spacing().tooltip_width);
-        if let Some(en) = en {
-            ui.add(egui::Label::new(en));
-        }
-        if let Some(fr) = fr {
-            if en.is_some() {
-                ui.add(egui::Label::new(egui::RichText::new("---").color(ui.visuals().weak_text_color())));
-            }
-            let grey = if ui.visuals().dark_mode { 190 } else { 120 };
-            ui.add(egui::Label::new(egui::RichText::new(fr).color(egui::Color32::from_gray(grey))));
-        }
-        let full = match (en, fr) {
-            (Some(en), Some(fr)) => format!("{en}\n\n---\n\n{fr}"),
-            (Some(en), None) => en.to_owned(),
-            (None, Some(fr)) => fr.to_owned(),
-            (None, None) => String::new(),
-        };
-        remember_visible_tooltip(ui.ctx(), rect, &full);
-    })
-}
-
-/// Remember the tooltip just drawn, so that `copy_tooltip_on_space` can copy it on the next pass.
-/// Called inside `on_hover_ui`, which only runs while the tooltip is actually shown.
-pub(crate) fn remember_visible_tooltip(ctx: &egui::Context, rect: egui::Rect, text: &str) {
-    ctx.data_mut(|d| {
-        d.insert_temp(visible_tooltip_id(), VisibleTooltip { rect, text: text.to_owned() });
-    });
-}
-
-/// If a toolbox tooltip was shown on the previous pass, the pointer is still over its item and
-/// Space is pressed, copy the tooltip text to the clipboard and return it. The key is consumed so
-/// it cannot click a focused button; a focused text edit keeps priority (Space types a space).
-pub(crate) fn copy_tooltip_on_space(ctx: &egui::Context) -> Option<String> {
-    let target = ctx.data_mut(|d| d.remove_temp::<VisibleTooltip>(visible_tooltip_id()))?;
-    let over_item = ctx.pointer_latest_pos().is_some_and(|p| target.rect.contains(p));
-    if !over_item || ctx.text_edit_focused() {
-        return None;
-    }
-    if !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
-        return None;
-    }
-    ctx.copy_text(target.text.clone());
-    Some(target.text)
 }

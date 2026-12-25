@@ -4,7 +4,7 @@
 //! The addresses and default words come straight from a [`CompiledProgram`]: the same `spi_map`
 //! / `param_ram_words` allocation `PARAM.h` lists, and the same compiler-resolved Data Capture
 //! `capture_word` ([`crate::compile::ReadbackPoint::capture_word`], already shifted by
-//! [`crate::compile::DATA_CAPTURE_PC_OFFSET`]). The editor describes the design's blocks (ids,
+//! [`PC_OFFSET_APPLIED`]). The editor describes the design's blocks (ids,
 //! labels, widgets, business parameters) with [`BlockSpec`]s; [`build`] resolves every register
 //! value and meter against the compiled program. Format specification: `docs/PARAM-ESP-FORMAT.md`.
 

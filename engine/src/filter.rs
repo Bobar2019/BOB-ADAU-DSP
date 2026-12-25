@@ -849,7 +849,7 @@ pub mod sigma_eq {
     pub fn shelf_q_to_slope(boost_db: f64, q: f64) -> Option<f64> {
         let a = 10f64.powf(boost_db / 40.0);
         let inv_s = (1.0 / (q * q) - 2.0) / (a + 1.0 / a) + 1.0;
-        (inv_s > 0.0 && q > 0.0).then(|| 1.0 / inv_s)
+        (inv_s > 0.0 && q > 0.0).then_some(1.0 / inv_s)
     }
 
     fn rbj_q_section(freq: f64, q: f64, fs: f64) -> (f64, f64, f64) {
