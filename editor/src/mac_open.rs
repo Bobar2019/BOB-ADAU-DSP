@@ -6,47 +6,30 @@
 //! the event loop starts, queue the paths it receives, and the editor drains that queue each frame
 //! (see [`App::logic`](crate::App::logic)). Elsewhere this is a no-op.
 
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
-
-/// Paths received from the OS and not yet opened by the editor.
-fn queue() -> &'static Mutex<Vec<PathBuf>> {
-    static QUEUE: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
-    QUEUE.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-/// Paths the OS asked us to open since the last call.
-pub(crate) fn take_opened() -> Vec<PathBuf> {
-    std::mem::take(&mut *queue().lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-/// Set once an egui context exists, so an open request can wake the event loop (Finder may hand
-/// us a file while the app is idle and no frame is being drawn).
-pub(crate) fn set_context(ctx: egui::Context) {
-    let _ = CTX.set(ctx);
-}
-
-fn wake() {
-    if let Some(ctx) = CTX.get() {
-        ctx.request_repaint();
-    }
-}
-
-static CTX: OnceLock<egui::Context> = OnceLock::new();
-
 /// Register the macOS `open documents` handler. Call once, early in `main`, before the event loop.
+/// No-op outside macOS.
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn install() {}
 
+/// Remember the egui context for the repaint wake-up of an OS open request. No-op outside macOS.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn set_context(_ctx: egui::Context) {}
+
+/// Paths the OS asked us to open since the last call (always empty outside macOS).
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn take_opened() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::{queue, wake};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject, Sel};
     use objc2::{class, declare_class, msg_send, msg_send_id, mutability, ClassType, DeclaredClass};
     use std::ffi::{CStr, OsStr};
     use std::os::unix::ffi::OsStrExt;
     use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
 
     /// FourCC `'----'`: the direct object of an Apple event.
     const KEY_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
@@ -54,6 +37,31 @@ mod mac {
     const EVENT_CLASS_CORE: u32 = u32::from_be_bytes(*b"aevt");
     /// FourCC `'odoc'`: open documents.
     const EVENT_OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
+
+    /// Paths received from the OS and not yet opened by the editor.
+    fn queue() -> &'static Mutex<Vec<PathBuf>> {
+        static QUEUE: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+        QUEUE.get_or_init(|| Mutex::new(Vec::new()))
+    }
+
+    /// Paths the OS asked us to open since the last call.
+    pub(crate) fn take_opened() -> Vec<PathBuf> {
+        std::mem::take(&mut *queue().lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Set once an egui context exists, so an open request can wake the event loop (Finder may hand
+    /// us a file while the app is idle and no frame is being drawn).
+    pub(crate) fn set_context(ctx: egui::Context) {
+        let _ = CTX.set(ctx);
+    }
+
+    fn wake() {
+        if let Some(ctx) = CTX.get() {
+            ctx.request_repaint();
+        }
+    }
+
+    static CTX: OnceLock<egui::Context> = OnceLock::new();
 
     declare_class!(
         struct OpenDocsHandler;
@@ -122,6 +130,7 @@ mod mac {
         Some(PathBuf::from(OsStr::from_bytes(CStr::from_ptr(utf8).to_bytes())))
     }
 
+    /// Register the macOS `open documents` handler. Call once, early in `main`, before the event loop.
     pub(crate) fn install() {
         // NSAppleEventManager does not retain the handler: leak it for the process lifetime so it
         // stays alive as long as the application runs (called once, at start-up).
@@ -142,6 +151,4 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn install() {
-    mac::install();
-}
+pub(crate) use mac::{install, set_context, take_opened};
