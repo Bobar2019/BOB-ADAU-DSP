@@ -56,6 +56,11 @@ jack = { version = "0.14.0", default-features = false, features = ["dynamic_load
 # double-click, as native GNOME windows do. Same winit as eframe's, only this feature added.
 winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita"] }
 
+# Files opened from Finder (macOS double-click on a project): Apple-event handler (mac_open.rs).
+# Same objc2 as winit's macOS backend, already in Cargo.lock.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5.3"
+
 # Device ▸ USBi driver (Windows): SetupAPI to switch the USBi between WinUSB and SigmaStudio's
 # driver, ShellExecuteEx to run that elevated; the registry for Help ▸ About's Windows version. Same windows-sys as nusb/eframe already pull in.
 [target.'cfg(windows)'.dependencies]

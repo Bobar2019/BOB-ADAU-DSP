@@ -16,20 +16,20 @@ SigmaStudio for interoperability, checks its output **byte-for-byte** against Si
 
 ## Install
 
-Prebuilt binaries are on [GitHub Releases](https://github.com/maximeborges/adau-editor/releases),
+Prebuilt binaries are on [GitHub Releases](https://github.com/Bobar2019/BOB-ADAU-DSP/releases),
 with a `SHA256SUMS` file. Versions follow [semver](https://semver.org/).
 
 | Platform | Build | Notes |
 |---|---|---|
 | Linux | x86-64, glibc 2.35+ | [desktop integration and udev rule](#linux-desktop-integration-optional) |
 | Windows | x86-64 | USB transfers experimental ([Connecting hardware](#connecting-hardware)) |
-| macOS | Apple Silicon, macOS 11+ | unsigned, not notarised, not yet tested on a Mac |
+| macOS | Apple Silicon, macOS 11+ | `BOB-ADAU-DSP.app` in a `.dmg`: working and tested on Apple Silicon Mac; locally ad-hoc signed, not notarised by Apple |
 
-macOS blocks the app on first launch. After extracting, open it once and allow it under
-**System Settings ▸ Privacy & Security ▸ Open Anyway**, or clear the download flag:
+Open the `.dmg`, drag `BOB-ADAU-DSP.app` into `/Applications`, then on first launch allow it
+under **System Settings ▸ Privacy & Security ▸ Open Anyway**, or clear the download flag:
 
 ```sh
-xattr -dr com.apple.quarantine adau-editor.app
+xattr -dr com.apple.quarantine /Applications/BOB-ADAU-DSP.app
 ```
 
 ### Build from source
@@ -44,6 +44,10 @@ sudo pacman -S alsa-lib pipewire-jack pkgconf                         # Arch / M
 
 cargo run --release -p adau-editor
 ```
+
+On macOS, `./packaging/macos/build_bob_app.sh` builds the release binary, generates
+`BOB-ADAU-DSP.app`, ad-hoc signs it, installs it into `/Applications` and creates a `.dmg`
+(`--dmg-only` skips the `/Applications` install).
 
 At run time the Linux binary links only `libasound.so.2` and glibc; display (Wayland or X11),
 OpenGL/EGL, `libjack` (PipeWire / JACK ports) and the XDG desktop portal (file dialogs) load when

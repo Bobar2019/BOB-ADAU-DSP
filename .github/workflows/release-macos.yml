@@ -1,0 +1,87 @@
+name: Release macOS (Apple Silicon)
+
+# Build BOB-ADAU-DSP.app ad-hoc signed and package it as a distributable .dmg.
+#   - tag push v* (e.g. v0.1.0): builds and publishes a GitHub Release.
+#   - manual run (Actions ▸ Run workflow): always uploads the .dmg/.sha256 artifact;
+#     publishes a Release too when `release_tag` is filled in.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Git tag for the GitHub Release (leave empty to only upload the artifact)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build-macos-dmg:
+    name: Build macOS Apple Silicon .dmg
+    runs-on: macos-latest # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      # rsvg-convert renders the SVG icon reliably on headless runners (qlmanage needs a GUI session).
+      - name: Install librsvg
+        run: brew install librsvg
+
+      - name: Build app bundle and .dmg
+        run: |
+          chmod +x packaging/macos/build_bob_app.sh
+          ./packaging/macos/build_bob_app.sh --dmg-only
+
+      - name: Verify DMG and checksum
+        run: |
+          ls -lh target/macos/BOB-ADAU-DSP-*.dmg target/macos/BOB-ADAU-DSP-*.dmg.sha256
+          for f in target/macos/BOB-ADAU-DSP-*.dmg target/macos/BOB-ADAU-DSP-*.dmg.sha256; do
+            [ -s "$f" ] || { echo "::error::missing or empty artifact: $f"; exit 1; }
+          done
+          (cd target/macos && shasum -a 256 -c BOB-ADAU-DSP-*.dmg.sha256)
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOB-ADAU-DSP-macos-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            target/macos/BOB-ADAU-DSP-*.dmg
+            target/macos/BOB-ADAU-DSP-*.dmg.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: ${{ inputs.release_tag || github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## Installation (macOS Apple Silicon)
+
+            1. Download the `.dmg`, open it and drag `BOB-ADAU-DSP.app` into `/Applications`.
+            2. The app is ad-hoc signed (no Apple Developer ID): remove the quarantine attribute
+               before the first launch:
+
+            ```bash
+            xattr -dr com.apple.quarantine /Applications/BOB-ADAU-DSP.app
+            ```
+
+            Checksum: verify with `shasum -a 256 -c BOB-ADAU-DSP-*.dmg.sha256`.
+          files: |
+            target/macos/BOB-ADAU-DSP-*.dmg
+            target/macos/BOB-ADAU-DSP-*.dmg.sha256

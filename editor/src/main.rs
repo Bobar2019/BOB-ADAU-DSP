@@ -34,6 +34,7 @@ mod hardware_panel;
 mod help;
 mod history;
 mod import;
+mod mac_open;
 mod memory;
 mod monitor;
 mod native;
@@ -82,6 +83,8 @@ use toolbox::*;
 
 fn main() -> eframe::Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
+    // macOS: receive files opened from Finder (double-click) before the event loop runs.
+    mac_open::install();
     // The elevated helper run behind Device ▸ USBi driver (Windows): switch, report, exit.
     if let Some(code) = usb_driver::run_from_args() {
         std::process::exit(code);
@@ -1169,6 +1172,11 @@ impl App {
     /// pass): the Simulation and pop-out windows live on their own, and what the main window's pass
     /// would do for them is done here.
     fn logic(&mut self, ctx: &egui::Context) {
+        // Files opened from the OS (macOS Finder double-click): open them like File ▸ Open.
+        mac_open::set_context(ctx.clone());
+        for path in mac_open::take_opened() {
+            self.request(DocAction::Open(Some(path)));
+        }
         if help::copy_tooltip_on_space(ctx).is_some() {
             self.set_status("Tooltip copied to the clipboard.");
         }
