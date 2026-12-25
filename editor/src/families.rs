@@ -599,7 +599,9 @@ pub(crate) fn category(class: &str) -> &'static str {
         sigma100::native::clipper::CLASS | sigma100::native::compressor::CLASS => return CAT_DYNAMICS,
         sigma100::native::mixer::CLASS => return CAT_MIXING,
         sigma100::native::delay::CLASS => return CAT_DELAY,
-        sigma100::native::signal_detect::CLASS | sigma100::native::envelope::CLASS => return CAT_METERS,
+        sigma100::native::signal_detect::CLASS
+        | sigma100::native::envelope::CLASS
+        | sigma100::native::level_meter::CLASS => return CAT_METERS,
         sigma100::native::compare::CLASS | sigma100::native::minmax::CLASS => return CAT_MATH,
         sigma100::native::aux_adc::CLASS
         | sigma100::native::gpio::IN_CLASS
@@ -959,10 +961,11 @@ impl App {
                     continue;
                 }
                 ui.horizontal(|ui| {
-                    ui.add_sized(
+                    let attr_lbl = ui.add_sized(
                         [label_w, ui.spacing().interact_size.y],
                         egui::Label::new(attr.name).truncate(),
                     );
+                    help::hover_prop_attr(attr_lbl, attr.name);
                     let reach = |v: &str| fam.best_match(&current, a, v, &usable).map(|c| c.to_string());
                     let hover = |v: &str| -> Option<String> {
                         let c = reach(v)?;
@@ -979,17 +982,16 @@ impl App {
                     if attr.is_flag() {
                         let mut on = current[a] == "Yes";
                         let other = if on { "No" } else { "Yes" };
-                        let mut resp =
+                        let resp =
                             ui.add_enabled(reach(other).is_some(), egui::Checkbox::without_text(&mut on));
-                        if let Some(h) = hover(other) {
-                            resp = resp.on_hover_text(h);
-                        }
+                        let h = hover(other);
+                        let resp = help::hover_with_fr(resp, h.as_deref(), help::fr_prop_attr(attr.name));
                         if resp.changed() {
                             target = reach(other).map(|c| (c, current.clone()));
                         }
                     } else {
                         let mut pick = current[a];
-                        egui::ComboBox::from_id_salt(("family_attr", self.nodes[i].id, a))
+                        let combo = egui::ComboBox::from_id_salt(("family_attr", self.nodes[i].id, a))
                             .selected_text(pick)
                             .width(ctl_w)
                             .truncate()
@@ -997,17 +999,21 @@ impl App {
                                 for &v in attr.values {
                                     let ok = reach(v).is_some();
                                     let mut r = ui.add_enabled(ok, egui::Button::selectable(pick == v, v));
-                                    if let Some(h) = hover(v) {
-                                        r = r.on_hover_text(h);
-                                    }
+                                    let h = hover(v);
+                                    r = help::hover_with_fr(r, h.as_deref(), help::fr_prop_attr(attr.name));
                                     if !ok {
-                                        r = r.on_disabled_hover_text("No variant has this.");
+                                        r = r.on_disabled_hover_text(help::with_fr_enabled(
+                                            "No variant has this.",
+                                            help::fr_ui("No variant"),
+                                        ));
                                     }
                                     if r.clicked() {
                                         pick = v;
                                     }
                                 }
-                            });
+                            })
+                            .response;
+                        help::hover_prop_attr(combo, attr.name);
                         if pick != current[a] {
                             target = reach(pick).map(|c| (c, current.clone()));
                         }
@@ -1021,11 +1027,15 @@ impl App {
         if self.nodes[i].xover.is_some() {
             let cur = self.nodes[i].repeat.max(1);
             ui.horizontal(|ui| {
-                ui.add_sized(
+                let lbl = ui.add_sized(
                     [label_w, ui.spacing().interact_size.y],
                     egui::Label::new("Channels").truncate(),
-                )
-                .on_hover_text("Signals split by this one design, all sharing its settings");
+                );
+                help::hover_with_fr(
+                    lbl,
+                    Some("Signals split by this one design, all sharing its settings"),
+                    help::fr_ui("Crossover channels"),
+                );
                 egui::ComboBox::from_id_salt(("xover_channels", self.nodes[i].id))
                     .selected_text(cur.to_string())
                     .width(ctl_w)

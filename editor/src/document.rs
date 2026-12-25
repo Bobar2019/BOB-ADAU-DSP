@@ -41,6 +41,7 @@ pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
     use project::KindDoc;
     fold_mux_doc(&mut d);
     let mut native = d.native.take();
+    let size = d.size;
     let kind = match d.kind {
         KindDoc::Input => Kind::In { mode: InMode::I2s },
         KindDoc::Output { digout } => Kind::Out { digout },
@@ -93,6 +94,7 @@ pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
         ins,
         outs,
         w,
+        size_override: None,
         xover,
         eq,
         fo,
@@ -120,6 +122,11 @@ pub(crate) fn node_from_doc(mut d: project::NodeDoc) -> Node {
         native_raw: None,
     };
     node.load_native(native);
+    // A LevelMeter block's custom size (the only resizable block): other nodes ignore it, and a
+    // file value is clamped like the resize grip's so a hand-edited size can't hide the block.
+    if node.is_level_meter() {
+        node.size_override = size.map(|s| clamp_vu_meter_size(Vec2::new(s[0], s[1])));
+    }
     node.sanitize_selector();
     // Older files don't say how the curve was edited: a curve that isn't threshold/ratio-shaped was
     // drawn point by point.
@@ -189,8 +196,9 @@ pub(crate) fn resolve_wires(
 }
 
 impl App {
-    /// Compile the current graph and write program_data.dat, spi_map.dat and a self-boot EEPROM
-    /// image into a folder the user picks (starting in the project's folder).
+    /// Compile the current graph and write program_data.dat, spi_map.dat, a self-boot EEPROM
+    /// image and PARAM.h (block parameter addresses) into a folder the user picks (starting in the
+    /// project's folder).
     pub(crate) fn export(&mut self) {
         // Always recompile: `last` can predate edits made since the last Compile.
         self.compile();
@@ -211,8 +219,8 @@ impl App {
         });
     }
 
-    /// Write the compiled program's `.dat` files and EEPROM image into `dir`.
-    fn export_to(&mut self, dir: std::path::PathBuf) {
+    /// Write the compiled program's `.dat` files, EEPROM image and `PARAM.h` into `dir`.
+    pub(crate) fn export_to(&mut self, dir: std::path::PathBuf) {
         // The design may have been edited while the dialog was open: export what it is now.
         self.compile();
         let Some(p) = self.last.clone() else {
@@ -224,6 +232,7 @@ impl App {
             ("program_data.dat", p.program_data_dat().into_bytes()),
             ("spi_map.dat", p.spi_map_dat().into_bytes()),
             ("adau_boot.bin", p.eeprom_image(&self.hw)),
+            ("PARAM.h", self.param_h(&p).into_bytes()),
         ] {
             let path = dir.join(name);
             match project::write_atomic(&path, &bytes) {
@@ -282,6 +291,7 @@ impl App {
                     .clone()
                     .map(NativeDoc::Known)
                     .or_else(|| n.native_raw.clone().map(NativeDoc::Unknown)),
+                size: n.size_override.map(|s| [s.x, s.y]),
             })
             .collect();
         let pin = |(ni, p): PinAddr| PinDoc { node: self.nodes[ni].id, pin: p as u16 };
@@ -395,6 +405,7 @@ impl App {
         self.live_dirty_since = None;
         self.meters = false;
         self.meter_layout_sig = 0;
+        self.vu_peak.clear();
         self.needs_fit = true;
     }
 
@@ -693,7 +704,7 @@ impl App {
             self.save_as();
         }
         ui.separator();
-        if item(ui, "Export .dat + EEPROM…", None) {
+        if item(ui, "Export .dat + EEPROM + PARAM.h…", None) {
             ui.close();
             self.export();
         }
@@ -871,6 +882,40 @@ mod tests {
         let mut loaded = App::new();
         assert_eq!(loaded.apply_doc(doc), 2);
         assert_eq!(loaded.wires.len(), app.wires.len());
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// A LevelMeter block's size: wider default, saved in the document when resized, restored on
+    /// load (clamped to the grip's bounds), and absent for blocks left at their default.
+    #[test]
+    fn level_meter_size_is_saved_restored_and_clamped() {
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-vu-size-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &cfg);
+        let mut app = App::new();
+        app.add_node_at(Kind::Cell(sigma100::native::level_meter::CLASS.into()), Pos2::new(0.0, 0.0));
+        let n = app.nodes.len() - 1;
+        assert_eq!(
+            app.nodes[n].size(),
+            VU_METER_DEFAULT,
+            "a fresh LevelMeter block starts at the wider default"
+        );
+        assert_eq!(app.to_doc().nodes[n].size, None, "a default-sized block writes no size key");
+
+        app.nodes[n].size_override = Some(Vec2::new(300.0, 160.0));
+        let doc = app.to_doc();
+        assert_eq!(doc.nodes[n].size, Some([300.0, 160.0]));
+        let bytes = doc.to_bytes();
+        let mut loaded = App::new();
+        loaded.apply_doc(project::ProjectFile::from_bytes(&bytes).unwrap());
+        assert_eq!(loaded.nodes[n].size_override, Some(Vec2::new(300.0, 160.0)));
+        assert_eq!(loaded.nodes[n].size(), Vec2::new(300.0, 160.0));
+
+        // A hand-edited / absurd size is clamped to the resize grip's own bounds.
+        let mut huge = app.to_doc();
+        huge.nodes[n].size = Some([9_999.0, 1.0]);
+        let mut clamped = App::new();
+        clamped.apply_doc(huge);
+        assert_eq!(clamped.nodes[n].size(), Vec2::new(VU_METER_MAX.x, VU_METER_MIN.y));
         let _ = std::fs::remove_dir_all(cfg);
     }
 }

@@ -73,6 +73,9 @@ pub(crate) struct Node {
     pub(crate) ins: usize,
     pub(crate) outs: usize,
     pub(crate) w: f32, // block width; measured from title + pin labels each frame (see App::relayout_widths)
+    /// Custom on-canvas size (world units at zoom 1) of a resizable block — only a
+    /// `Native.LevelMeter` block, set by dragging its bottom-right grip (`None` = default size).
+    pub(crate) size_override: Option<Vec2>,
     /// Graphical crossover design — Some only for crossover cells (see `is_crossover`). Front-end
     /// only: drives the response plot/controls; not yet wired into `compile_ic`.
     pub(crate) xover: Option<CrossoverDesign>,
@@ -254,6 +257,7 @@ impl Node {
             ins,
             outs,
             w: 150.0,
+            size_override: None,
             xover: None,
             eq: None,
             fo: None,
@@ -449,6 +453,23 @@ impl Node {
         }
         self.apply_controls();
     }
+}
+
+/// Default size (world units at zoom 1) of a `Native.LevelMeter` block: wider and taller than the
+/// generic block so its VU bar and dB scale read clearly under the pin row.
+pub(crate) const VU_METER_DEFAULT: Vec2 = Vec2::new(220.0, 110.0);
+/// Bounds (world units at zoom 1) a LevelMeter block's resize grip keeps it inside.
+pub(crate) const VU_METER_MIN: Vec2 = Vec2::new(120.0, 76.0);
+pub(crate) const VU_METER_MAX: Vec2 = Vec2::new(640.0, 420.0);
+
+/// Clamp a requested LevelMeter block size into [`VU_METER_MIN`]..=[`VU_METER_MAX`]; a non-finite
+/// component falls back to the default size's.
+pub(crate) fn clamp_vu_meter_size(size: Vec2) -> Vec2 {
+    let axis = |v: f32, default: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { default };
+    Vec2::new(
+        axis(size.x, VU_METER_DEFAULT.x, VU_METER_MIN.x, VU_METER_MAX.x),
+        axis(size.y, VU_METER_DEFAULT.y, VU_METER_MIN.y, VU_METER_MAX.y),
+    )
 }
 
 /// Width (world units at zoom 1) that fits a node's title and pin-label rows.
@@ -757,7 +778,16 @@ impl Node {
             Kind::Cell(n) => cell_title(n),
         }
     }
+    /// True for a `Native.LevelMeter` block: the one resizable, VU-meter block.
+    pub(crate) fn is_level_meter(&self) -> bool {
+        matches!(self.native, Some(sigma100::native::NativeBlock::LevelMeter(_)))
+    }
     pub(crate) fn size(&self) -> Vec2 {
+        // A LevelMeter block has its own (resizable) size; its VU bar fills whatever room it gets
+        // under the pin row.
+        if self.is_level_meter() {
+            return self.size_override.map_or(VU_METER_DEFAULT, clamp_vu_meter_size);
+        }
         let rows = self.ins.max(self.outs).max(1);
         // A switch shows a row of case tabs under its pins.
         let tabs = if self.switch.is_some() { SWITCH_TABS_H } else { 0.0 };
@@ -1080,6 +1110,7 @@ impl App {
             ins,
             outs,
             w,
+            size_override: None,
             xover,
             eq,
             fo,

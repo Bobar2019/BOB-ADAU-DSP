@@ -469,21 +469,35 @@ pub(crate) fn selector_ui(
 ) -> bool {
     let before = sel.clone();
     egui::Grid::new(("sel_mode", salt)).num_columns(2).show(ui, |ui| {
-        ui.label("Selector");
+        let lbl = ui.label("Selector");
+        help::hover_ui(lbl, "Selector");
         egui::ComboBox::from_id_salt(("sel_mode_cb", salt)).selected_text(sel.mode.label()).show_ui(ui, |ui| {
-            ui.selectable_value(&mut sel.mode, SelectorMode::Panel, SelectorMode::Panel.label()).on_hover_text(
-                "Chosen here; Live tuning switches it on the running board without a re-download",
+            let r = ui.selectable_value(&mut sel.mode, SelectorMode::Panel, SelectorMode::Panel.label());
+            help::hover_ui_en(
+                r,
+                SelectorMode::Panel.label(),
+                Some("Chosen here; Live tuning switches it on the running board without a re-download"),
             );
-            ui.selectable_value(&mut sel.mode, SelectorMode::Pin, SelectorMode::Pin.label()).on_hover_text(
-                "A first input pin: the index as an integer in 28.0 format (0 = the first), e.g. from a DC \
-                 source or your own logic",
+            let r = ui.selectable_value(&mut sel.mode, SelectorMode::Pin, SelectorMode::Pin.label());
+            help::hover_ui_en(
+                r,
+                SelectorMode::Pin.label(),
+                Some(
+                    "A first input pin: the index as an integer in 28.0 format (0 = the first), e.g. from a DC \
+                     source or your own logic",
+                ),
             );
-            ui.selectable_value(&mut sel.mode, SelectorMode::Hardware, SelectorMode::Hardware.label())
-                .on_hover_text(
-                    "Read from up to 3 GPIO (MP) pins through a mapping table",
-                );
-            ui.selectable_value(&mut sel.mode, SelectorMode::Pot, SelectorMode::Pot.label()).on_hover_text(
-                "A pot / control voltage on an auxiliary ADC, cut into equal zones (one per case)",
+            let r = ui.selectable_value(&mut sel.mode, SelectorMode::Hardware, SelectorMode::Hardware.label());
+            help::hover_ui_en(
+                r,
+                SelectorMode::Hardware.label(),
+                Some("Read from up to 3 GPIO (MP) pins through a mapping table"),
+            );
+            let r = ui.selectable_value(&mut sel.mode, SelectorMode::Pot, SelectorMode::Pot.label());
+            help::hover_ui_en(
+                r,
+                SelectorMode::Pot.label(),
+                Some("A pot / control voltage on an auxiliary ADC, cut into equal zones (one per case)"),
             );
         });
         ui.end_row();
@@ -506,7 +520,7 @@ pub(crate) fn gpio_pin_picker(
     taken: &[u8],
     pins: &PinCtx,
 ) {
-    egui::ComboBox::from_id_salt(salt)
+    let resp = egui::ComboBox::from_id_salt(salt)
         .selected_text(format!("MP{pin}"))
         .width(70.0)
         .truncate()
@@ -519,8 +533,8 @@ pub(crate) fn gpio_pin_picker(
                 ui.add_enabled_ui(!taken.contains(&q), |ui| ui.selectable_value(pin, q, text));
             }
         })
-        .response
-        .on_hover_text(pins.describe(*pin));
+        .response;
+    help::hover_ui_en(resp, "GPIO pin", Some(&pins.describe(*pin)));
 }
 
 /// An aux-ADC channel drop-down; each entry names the channel's MP pin and its role.
@@ -531,7 +545,7 @@ pub(crate) fn aux_channel_picker(
     pins: &PinCtx,
 ) {
     let entry = |c: u8| format!("Channel {c} — {}", pins.describe(AUX_ADC_PINS[c as usize]));
-    egui::ComboBox::from_id_salt(salt)
+    let resp = egui::ComboBox::from_id_salt(salt)
         .selected_text(format!("Channel {ch} (MP{})", AUX_ADC_PINS[(*ch).min(3) as usize]))
         .width(130.0)
         .truncate()
@@ -541,8 +555,12 @@ pub(crate) fn aux_channel_picker(
                 ui.selectable_value(ch, c, entry(c));
             }
         })
-        .response
-        .on_hover_text(format!("{}\nChannel → pin per the ADAU1701 datasheet.", entry((*ch).min(3))));
+        .response;
+    help::hover_ui_en(
+        resp,
+        "Aux-ADC channel",
+        Some(&format!("{}\nChannel → pin per the ADAU1701 datasheet.", entry((*ch).min(3)))),
+    );
 }
 
 /// Say so when the pin settings a picker makes won't reach the board.
@@ -568,7 +586,8 @@ fn pot_ui(
     pins: &PinCtx,
 ) {
     egui::Grid::new(("sel_pot", salt)).num_columns(2).show(ui, |ui| {
-        ui.label("Aux ADC");
+        let lbl = ui.label("Aux ADC");
+        help::hover_ui(lbl, "Aux ADC");
         aux_channel_picker(ui, ("sel_pot_ch", salt), &mut pot.channel, pins);
         ui.end_row();
     });
@@ -582,7 +601,8 @@ fn pot_ui(
     );
     emit_warning(ui, pins);
     pot.sanitize(cases);
-    ui.label(egui::RichText::new("Zones (pot position)").small());
+    let zones = ui.label(egui::RichText::new("Zones (pot position)").small());
+    help::hover_ui(zones, "Zones");
     egui::Grid::new(("sel_pot_map", salt)).num_columns(2).striped(true).show(ui, |ui| {
         let n = pot.map.len().max(1);
         for z in 0..pot.map.len() {
@@ -614,17 +634,16 @@ fn hardware_ui(
     let mut remove = None;
     egui::Grid::new(("sel_pins", salt)).num_columns(3).show(ui, |ui| {
         for k in 0..hw.pins.len() {
-            ui.label(format!("Bit {k}"));
+            let bit = ui.label(format!("Bit {k}"));
+            help::hover_ui(bit, &format!("Bit {k}"));
             let mut p = hw.pins[k];
             let taken: Vec<u8> =
                 hw.pins.iter().enumerate().filter(|&(j, _)| j != k).map(|(_, &x)| x).collect();
             gpio_pin_picker(ui, ("sel_pin", salt, k), &mut p, &taken, pins);
             hw.pins[k] = p;
-            if ui
-                .add_enabled(hw.pins.len() > 1, egui::Button::new("×").small())
-                .on_hover_text("Remove this pin")
-                .clicked()
-            {
+            let rm = ui.add_enabled(hw.pins.len() > 1, egui::Button::new("×").small());
+            let rm = help::hover_ui_en(rm, "Remove pin", Some("Remove this pin"));
+            if rm.clicked() {
                 remove = Some(k);
             }
             ui.end_row();
@@ -633,8 +652,9 @@ fn hardware_ui(
     if let Some(k) = remove {
         hw.pins.remove(k);
     }
+    let add = ui.small_button("+ Add pin");
     if hw.pins.len() < MAX_HW_PINS
-        && ui.small_button("+ Add pin").on_hover_text("Up to 3 pins (8 codes)").clicked()
+        && help::hover_ui_en(add, "Add pin", Some("Up to 3 pins (8 codes)")).clicked()
     {
         let free = (0..12u8).find(|q| !hw.pins.contains(q) && ![0, 1, 4, 5].contains(q)).unwrap_or(0);
         hw.pins.push(free);
@@ -649,7 +669,8 @@ fn hardware_ui(
     );
     emit_warning(ui, pins);
     egui::Grid::new(("sel_enc", salt)).num_columns(2).show(ui, |ui| {
-        ui.label("Encoding");
+        let lbl = ui.label("Encoding");
+        help::hover_ui(lbl, "Encoding");
         let mut enc = hw.encoding;
         egui::ComboBox::from_id_salt(("sel_enc_cb", salt)).selected_text(enc.label()).show_ui(ui, |ui| {
             for e in Encoding::ALL {
@@ -662,7 +683,9 @@ fn hardware_ui(
         }
         ui.end_row();
         if matches!(hw.encoding, Encoding::OneHot | Encoding::Priority) {
-            ui.label(if hw.encoding == Encoding::OneHot { "Otherwise" } else { "No pin high" });
+            let fb_lbl = if hw.encoding == Encoding::OneHot { "Otherwise" } else { "No pin high" };
+            let lbl = ui.label(fb_lbl);
+            help::hover_ui(lbl, fb_lbl);
             let mut fb = hw.fallback as usize;
             egui::ComboBox::from_id_salt(("sel_fb", salt)).selected_text(case_name(fb)).show_ui(ui, |ui| {
                 for c in 0..cases {
@@ -676,11 +699,13 @@ fn hardware_ui(
     if hw.map.len() != hw.codes() {
         hw.sanitize(cases);
     }
-    ui.label(egui::RichText::new("Mapping (H = high, L = low)").small());
+    let map = ui.label(egui::RichText::new("Mapping (H = high, L = low)").small());
+    help::hover_ui(map, "Mapping");
     egui::Grid::new(("sel_map", salt)).num_columns(2).striped(true).show(ui, |ui| {
         let head: Vec<String> = hw.pins.iter().rev().map(|p| format!("MP{p}")).collect();
         ui.label(egui::RichText::new(head.join(" ")).small().monospace());
-        ui.label(egui::RichText::new("Selects").small());
+        let selects = ui.label(egui::RichText::new("Selects").small());
+        help::hover_ui(selects, "Selects");
         ui.end_row();
         for code in 0..hw.codes() {
             ui.label(egui::RichText::new(hw.code_text(code)).monospace());
@@ -735,25 +760,25 @@ impl App {
             node.selector.clone().unwrap_or_else(|| Selector { mode: node.mux_mode(), ..Default::default() });
         sel.sanitize(cases.max(1)); // compare like with like: the UI sanitizes its copy
         let panel = sel.mode == SelectorMode::Panel;
-        ui.strong("Inputs");
+        let inputs = ui.strong("Inputs");
+        help::hover_ui(inputs, "Inputs");
         let mut pick = None;
         for k in 0..cases {
             ui.horizontal(|ui| {
                 let on = panel && sel.active as usize == k;
-                let tip = match sel.mode {
-                    SelectorMode::Panel => {
-                        "Pass this input to the output (a parameter: Live switches it without reloading)"
-                    }
-                    SelectorMode::Pin => "The Select pin chooses the input",
-                    SelectorMode::Hardware => "The GPIO pins choose the input",
-                    SelectorMode::Pot => "The pot chooses the input",
+                let (key, tip) = match sel.mode {
+                    SelectorMode::Panel => (
+                        "Pass this input",
+                        "Pass this input to the output (a parameter: Live switches it without reloading)",
+                    ),
+                    SelectorMode::Pin => ("Select pin chooses", "The Select pin chooses the input"),
+                    SelectorMode::Hardware => ("GPIO chooses", "The GPIO pins choose the input"),
+                    SelectorMode::Pot => ("Pot chooses", "The pot chooses the input"),
                 };
-                if ui
-                    .add_enabled(panel, egui::RadioButton::new(on, ""))
-                    .on_hover_text(tip)
-                    .on_disabled_hover_text(tip)
-                    .clicked()
-                {
+                let radio = ui.add_enabled(panel, egui::RadioButton::new(on, ""));
+                let radio = help::hover_ui_en(radio, key, Some(tip));
+                let radio = radio.on_disabled_hover_text(help::with_fr_enabled(tip, help::fr_ui(key)));
+                if radio.clicked() {
                     pick = Some(k);
                 }
                 let node = &mut self.nodes[i];
@@ -783,7 +808,8 @@ impl App {
         }
         self.simulate_ui(ui, i, &name);
         self.hw_notes_ui(ui, i);
-        ui.label(egui::RichText::new("Index 0 = the first input.").weak().small());
+        let index = ui.label(egui::RichText::new("Index 0 = the first input.").weak().small());
+        help::hover_ui(index, "Index 0");
         ui.separator();
     }
 }

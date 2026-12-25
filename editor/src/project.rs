@@ -119,6 +119,10 @@ pub struct NodeDoc {
     /// A native block's settings (`Native.*` cells only; see [`NativeDoc`]).
     #[serde(default)]
     pub native: Option<NativeDoc>,
+    /// Custom on-canvas size (world units at zoom 1) of a resizable block — a `Native.LevelMeter`
+    /// block resized with its bottom-right grip. Absent = the block's default size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f32; 2]>,
 }
 
 /// A native block's settings as stored: `sigma100::native::NativeBlock`'s own encoding
@@ -417,6 +421,7 @@ mod tests {
                     selector: None,
                     input_labels: Vec::new(),
                     native: None,
+                    size: None,
                 },
                 NodeDoc {
                     id: 1,
@@ -442,6 +447,7 @@ mod tests {
                     selector: None,
                     input_labels: Vec::new(),
                     native: None,
+                    size: None,
                 },
                 NodeDoc {
                     id: 2,
@@ -467,6 +473,7 @@ mod tests {
                     selector: None,
                     input_labels: Vec::new(),
                     native: None,
+                    size: None,
                 },
             ],
             vec![
@@ -524,5 +531,97 @@ mod tests {
         for key in ["format", "version", "nodes", "wires", "hardware"] {
             assert!(v.contains_key(key), "missing top-level key {key}");
         }
+    }
+
+    /// A node document as written before the resizable `size` field existed.
+    #[derive(Serialize)]
+    struct OldNodeDoc {
+        id: u32,
+        kind: KindDoc,
+        pos: [f32; 2],
+        params: Vec<f64>,
+        repeat: u16,
+        crossover: Option<CrossoverDesign>,
+        eq: Option<EqDesign>,
+        first_order: Option<FoDesign>,
+        multiband_eq: Option<EqDesign>,
+        limiter: Option<LimiterDesign>,
+        controls: Vec<f64>,
+        tables: Vec<Vec<f64>>,
+        max_delay: Option<u32>,
+        curve: Option<sigma100::curves::StdCompressorCurve>,
+        general_curve: Option<sigma100::curves::GeneralCurve>,
+        curve_breakpoints: Option<bool>,
+        parent: Option<u32>,
+        case: u16,
+        label: String,
+        switch: Option<SwitchDesign>,
+        selector: Option<Selector>,
+        input_labels: Vec<String>,
+        native: Option<NativeDoc>,
+    }
+
+    /// A project file as written before the resizable `size` field (and `compiler`/`elide_nops`).
+    #[derive(Serialize)]
+    struct OldProjectFile {
+        format: String,
+        version: u32,
+        nodes: Vec<OldNodeDoc>,
+        wires: Vec<WireDoc>,
+        hardware: HardwareDoc,
+    }
+
+    /// A file written before `size` existed still loads (every node at its default size), and a
+    /// resized block's size is saved and read back (default-sized nodes omit the key).
+    #[test]
+    fn old_files_without_size_load_and_custom_sizes_round_trip() {
+        let old = sample();
+        let old_file = OldProjectFile {
+            format: old.format.clone(),
+            version: old.version,
+            nodes: old
+                .nodes
+                .iter()
+                .map(|n| OldNodeDoc {
+                    id: n.id,
+                    kind: n.kind.clone(),
+                    pos: n.pos,
+                    params: n.params.clone(),
+                    repeat: n.repeat,
+                    crossover: n.crossover.clone(),
+                    eq: n.eq.clone(),
+                    first_order: n.first_order.clone(),
+                    multiband_eq: n.multiband_eq.clone(),
+                    limiter: n.limiter.clone(),
+                    controls: n.controls.clone(),
+                    tables: n.tables.clone(),
+                    max_delay: n.max_delay,
+                    curve: n.curve,
+                    general_curve: n.general_curve.clone(),
+                    curve_breakpoints: n.curve_breakpoints,
+                    parent: n.parent,
+                    case: n.case,
+                    label: n.label.clone(),
+                    switch: n.switch.clone(),
+                    selector: n.selector.clone(),
+                    input_labels: n.input_labels.clone(),
+                    native: n.native.clone(),
+                })
+                .collect(),
+            wires: old.wires.clone(),
+            hardware: old.hardware.clone(),
+        };
+        let bytes = rmp_serde::to_vec_named(&old_file).unwrap();
+        let back = ProjectFile::from_bytes(&bytes).unwrap();
+        assert_eq!(back.nodes.len(), 3);
+        assert!(back.nodes.iter().all(|n| n.size.is_none()), "an old file has no custom size");
+
+        let mut p = sample();
+        p.nodes[1].size = Some([300.0, 160.0]);
+        let back = ProjectFile::from_bytes(&p.to_bytes()).unwrap();
+        assert_eq!(back.nodes[1].size, Some([300.0, 160.0]));
+        assert_eq!(back.nodes[0].size, None);
+        // The default-sized sample omits the key entirely (so it stays byte-identical to v1).
+        assert_eq!(sample().to_bytes(), ProjectFile::from_bytes(&sample().to_bytes()).unwrap().to_bytes());
     }
 }

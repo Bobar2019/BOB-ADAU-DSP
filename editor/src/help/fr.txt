@@ -659,6 +659,12 @@ Entrées : Input (un par canal).
 Sorties : Output (le niveau, un par canal).
 Réglages : Hold (0 à 2000 ms), Decay (1 à 10000 dB/s) ; Channels (1 à 8), Detector (Peak par défaut, ou RMS / Average / Accurate peak).
 
+[native:Level Meter]
+Rôle : vu-mètre : mesure le niveau d'une entrée audio (moyenne quadratique en mode RMS, crête |x| en mode Peak), sans sortie audio ; la barre du bloc affiche le niveau en dBFS (-60 à 0 dBFS, vert, orange au-dessus de -12 dBFS, rouge au-dessus de -6 dBFS) quand les Meters sont activés. Sur une carte réelle, le niveau est lu en direct via le registre Data Capture de l'ADAU1701 (mot de capture écrit en 0x081A, puis lecture de 3 octets en 5.19) ; la barre n'affiche « sim only » que si cette lecture n'est pas disponible sur la connexion ou le programme en cours.
+Entrées : Input (une seule entrée audio, prise sur le signal à surveiller).
+Sorties : aucune (le niveau est relu en direct par le port de contrôle).
+Réglages : RMS TC (1 à 10000 dB/s, en mode RMS), Hold (0 à 2000 ms), Decay (1 à 10000 dB/s) ; Mode (RMS / Peak).
+
 [native:Compare]
 Rôle : comparateur : sort 0 ou 1 selon que l'entrée dépasse le seuil, le franchit, est à zéro, etc. (selon Mode) ; transforme un niveau en signal logique.
 Entrées : Input (un par canal).
@@ -730,3 +736,1297 @@ Rôle : pilote une broche GPIO multipurpose à partir d'un signal : la broche su
 Entrées : Input.
 Sorties : aucune (la sortie physique est la broche MP).
 Réglages : Pin (MP0…MP11), Compare (piloter la broche au-dessus du seuil au lieu de suivre l'entrée), Threshold (seuil de comparaison, -1 à +1 FS).
+
+# ---- Properties texts (prop:<label> shared glossary, prop:<class>:<label> override) ----
+# Shown on hover in the Properties panel, under the English text and a '---' separator, in a
+# lighter grey. One line of plain text per entry (not the 4-line Rôle/… format).
+# Key: 'prop:<Label>' applies to any block whose setting/control has that label,
+# 'prop:<class>:<Label>' (e.g. [prop:Native.Crossover:Ways]) overrides it for one class,
+# 'prop:ctl:<class>:<Label>' overrides a native control (slider) label, 'prop:attr:<Name>'
+# explains a family variant attribute and 'prop:ui:<Label>' a Properties editor label.
+
+[prop:Native.Crossover:Channels]
+Nombre de canaux traités par le répartiteur (1 à 8) : chaque canal a son entrée (Input) et une sortie par bande (Low, High, …). Réduire Channels retire les canaux en trop ainsi que leurs fils.
+
+[prop:Native.Crossover:Ways]
+Nombre de bandes de sortie par canal (2 à 6) : 2 = grave + aigu, 3 = grave + médium + aigu, et ainsi de suite. Les bandes s'ajoutent et se retirent par le haut (la bande la plus aiguë).
+
+[prop:Native.Crossover:Precision]
+Précision des calculs du filtre : Double réduit le bruit de quantification, surtout pour les coupures à basse fréquence ; Single consomme moins de ressources DSP.
+
+# ---- Shared glossary: [prop:<Label>] (numbers collapse to N: [prop:Gain N] covers Gain 1..8) ----
+
+[prop:Alpha]
+Facteur de forme de l'écrêtage doux (0,1 à 10) : plus il est grand, plus la transition vers la pleine échelle est arrondie et progressive.
+
+[prop:Attack]
+Temps d'attaque du détecteur : vitesse à laquelle il suit une montée du niveau (plus la valeur est grande, plus la réaction est lente) ; en ms sur un compresseur standard, en dB/s sur les cellules RMS/Peak.
+
+[prop:Band N Boost]
+Gain de la cloche ou du plateau de la bande N (dB, -15 à +15) : positif pour renforcer, négatif pour atténuer autour de sa fréquence.
+
+[prop:Band N Frequency]
+Fréquence centrale (cloche, passe-bande) ou de coupure (plateau, passe-bas, passe-haut) de la bande N, en Hz (20 Hz à 20 kHz).
+
+[prop:Band N Gain]
+Niveau plat appliqué à toute la bande N (dB, -20 à +20), en plus de son Boost.
+
+[prop:Band N Width]
+Largeur de la bande N : Q (plus grand = plus sélectif), pente en dB/octave ou largeur en octaves selon le type de bande.
+
+[prop:Bands]
+Nombre de bandes de l'égaliseur (1 à 32) : les nouvelles bandes démarrent plates ; en retirer supprime la dernière.
+
+[prop:Beep (enable)]
+Active la sortie du bip ; à cocher avec Beep (trigger) pour émettre le son (SigmaStudio lit les deux cases ensemble).
+
+[prop:Beep (trigger)]
+Déclenche le bip ; à cocher avec Beep (enable) pour l'émettre.
+
+[prop:Bit]
+Numéro du bit (0 à 27) portant l'impulsion 0/1 du one-shot, à lire par les blocs logiques.
+
+[prop:Boost]
+Gain de l'emphase de basses (dB).
+
+[prop:Boost frequency]
+Fréquence à laquelle l'emphase de basses s'applique (Hz).
+
+[prop:Burst]
+Balayage unique à chaque déclenchement au lieu de répéter en continu.
+
+[prop:Channel]
+Canal d'entrée auxiliaire lu (ADC 0 à 3) : sa broche doit être réglée en Aux ADC dans le matériel.
+
+[prop:Channels]
+Nombre de canaux traités par le bloc ; réduire retire les canaux en trop ainsi que leurs fils.
+
+[prop:Clickless]
+Lisse chaque changement (gain, mute, sélection) par un fondu au lieu de commuter net : supprime les claquements.
+
+[prop:Color]
+Couleur du bruit : White (spectre plat) ou Pink (-3 dB par octave, plus grave).
+
+[prop:Combine]
+Façon de combiner les niveaux des canaux en un seul niveau détecté : le plus fort ou la somme.
+
+[prop:Compare]
+Compare l'entrée à un seuil pour piloter la broche en tout ou rien, au lieu de recopier le niveau de l'entrée.
+
+[prop:Control pin]
+Broche d'entrée qui porte la commande (index de sélection ou position) au format 28.0 ; None = réglage à l'écran.
+
+[prop:Cutoff]
+Fréquence de coupure (Hz).
+
+[prop:Cycles per step]
+Nombre de cycles émis à chaque palier du balayage avant de passer au palier suivant.
+
+[prop:Decay]
+Vitesse de relâchement du détecteur (dB/s) : plus la valeur est grande, plus le retour au niveau normal est rapide.
+
+[prop:Delay]
+Retard appliqué au signal (en échantillons ou dans l'unité choisie : ms, s).
+
+[prop:Detector]
+Type de détection du niveau : RMS (moyenne lissée), Peak (crête instantanée) ou Average (moyenne glissante).
+
+[prop:Duration]
+Durée de silence avant de signaler l'absence de signal (en unités de 2,2 s).
+
+[prop:Duty cycle]
+Rapport cyclique du signal, en % : part de la période passée à l'état haut.
+
+[prop:Effect]
+Force de l'élargissement stéréo.
+
+[prop:End frequency]
+Fréquence d'arrivée du balayage (Hz).
+
+[prop:Feedback]
+Part du signal réinjectée dans la boucle ou le retard (× linéaire, % ou dose selon le bloc) : plus grande = effet plus dense ou plus long.
+
+[prop:Frequency]
+Fréquence du signal ou du filtre (Hz).
+
+[prop:GPIO]
+Broche multipurpose pilotée par le drapeau de sortie (None = aucune) ; la broche doit être réglée en sortie GPIO dans le matériel.
+
+[prop:Gain]
+Gain en dB : 0 = signal inchangé, négatif = atténuation, positif = amplification.
+
+[prop:Gain N]
+Gain de l'entrée (ou de la sortie) N, en dB (-30 à +6 dB environ).
+
+[prop:Gate]
+Seuil sous lequel le signal est étendu (expandeur) : -90 dB = désactivé.
+
+[prop:Gate ratio]
+Ratio d'expansion sous le seuil du gate (1:N) : 1 = aucun, 10 ou plus ≈ un gate qui coupe le bruit de fond.
+
+[prop:High Frequency]
+Fréquence de la coupure supérieure du répartiteur (Hz).
+
+[prop:High Gain]
+Gain de la bande aiguë (dB).
+
+[prop:High Invert]
+Inverse la polarité de la bande aiguë.
+
+[prop:High level]
+Niveau de correction dans les aigus (dB), suivant le volume.
+
+[prop:Higher]
+Borne haute de la fenêtre de tolérance.
+
+[prop:Hold]
+Temps de maintien (ms) du niveau détecté avant que celui-ci ne commence à redescendre.
+
+[prop:Hysteresis]
+Écart de seuil du comparateur : pour le désenclencher il faut repasser plus bas que le seuil de cette valeur.
+
+[prop:Initial value]
+Valeur de départ du compteur (à la remise à zéro ou au démarrage).
+
+[prop:Input Gain]
+Gain d'entrée avant la détection (dB) : décalage du niveau analysé sans changer le signal de sortie.
+
+[prop:Input N]
+Entrée N du mélangeur ou du routeur.
+
+[prop:Inputs]
+Nombre d'entrées comparées ou mélangées.
+
+[prop:Invert]
+Inverse la polarité du signal (multiplication par -1).
+
+[prop:LFO rate]
+Vitesse du LFO qui module le retard du chorus (entier SigmaStudio) : plus grand = modulation plus rapide.
+
+[prop:Level]
+Niveau de sortie (dB) : 0 = pleine sortie, négatif = atténuation.
+
+[prop:Linked]
+Un seul réglage commun à tous les canaux, ou un réglage par canal.
+
+[prop:Low Frequency]
+Fréquence de la coupure inférieure du répartiteur (Hz).
+
+[prop:Low Gain]
+Gain de la bande grave (dB).
+
+[prop:Low Invert]
+Inverse la polarité de la bande grave.
+
+[prop:Low level]
+Niveau de correction dans les graves (dB), suivant le volume.
+
+[prop:Lower]
+Borne basse de la fenêtre de tolérance.
+
+[prop:Lowest bit]
+Position du bit de poids faible (0 à 27) du code assemblé à partir des broches.
+
+[prop:Max]
+Valeur maximale du compteur : une fois atteinte, il revient à sa valeur initiale.
+
+[prop:Max delay (samples)]
+Retard maximal que le bloc peut fournir, en échantillons : le bloc réserve la mémoire correspondante.
+
+[prop:Mode]
+Mode de fonctionnement du bloc (les choix disponibles dépendent du bloc).
+
+[prop:Muted]
+Coupe le signal (silence) ; avec Clickless, le passage se fait en fondu.
+
+[prop:On]
+Active la sortie du générateur : décoché = silence.
+
+[prop:On/Off]
+État de sortie de l'interrupteur : 1 (On) ou 0 (Off), au format 5.23 ou 28.0 selon la cellule.
+
+[prop:Operation]
+Opération effectuée : Max, Min, Abs max des entrées (une sortie), ou |x| par canal.
+
+[prop:Output]
+Format de sortie du bloc GPIO : un niveau par broche, ou un seul code dont la broche k pèse 2^k.
+
+[prop:Output N control pin]
+Broche de contrôle de la sortie N (sélection ou position) ; None = réglage à l'écran.
+
+[prop:Output N gain]
+Gain de la sortie N (dB).
+
+[prop:Output N mode]
+Mode de la sortie N : Mix, Select, Crossfade ou Route.
+
+[prop:Output N phase]
+Déphasage de la sortie N par rapport à l'oscillateur (0 à 360°).
+
+[prop:Output N selected]
+Entrée acheminée vers la sortie N lorsque son mode est Select.
+
+[prop:Output bit]
+Numéro du bit (0 à 27) où écrire le résultat 0/1 du comparateur, à lire par les blocs logiques.
+
+[prop:Output gain]
+Ajoute un étage de gain en sortie de l'égaliseur (dB).
+
+[prop:Outputs]
+Nombre de sorties du générateur (chacune avec sa phase) ou du mélangeur.
+
+[prop:Peak Decay]
+Vitesse de relâchement du détecteur de crête (dB/s) : plus grand = retour plus rapide.
+
+[prop:Peak Hold]
+Temps de maintien (ms) de la crête avant de commencer à redescendre.
+
+[prop:Phase N]
+Déphasage de la sortie N par rapport à l'oscillateur (0 à 360°).
+
+[prop:Pin]
+Broche GPIO multipurpose (MP0…MP11) : sa fonction se règle dans le matériel.
+
+[prop:Pin N]
+Broche GPIO N lue par le bloc (MP0…MP11) ; choisir une broche déjà utilisée échange les deux.
+
+[prop:Pins]
+Nombre de broches GPIO lues (1 à 12).
+
+[prop:Position]
+Position du fondu entre deux sources : 0 = seulement A, 1 = seulement B, entre les deux = mélange.
+
+[prop:Post Gain]
+Gain de rattrapage (make-up) appliqué en sortie du compresseur, en dB.
+
+[prop:Post gain]
+Ajoute un gain de rattrapage (make-up) en sortie du compresseur.
+
+[prop:Precision]
+Double : moins de bruit de quantification (surtout à basse fréquence) ; Single : moins de ressources DSP.
+
+[prop:Q]
+Facteur de qualité du filtre : plus grand = bande plus étroite et plus sélective.
+
+[prop:RMS TC]
+Constante de temps de la détection RMS (dB/s) : plus grand = le niveau moyen réagit plus vite.
+
+[prop:Range]
+Plage de la courbe ou de la loi du potentiomètre (dB).
+
+[prop:Ratio]
+Taux de compression au-dessus du seuil (N:1) : 1 = aucun, 100:1 ≈ limiteur.
+
+[prop:Release]
+Temps de relâchement du compresseur standard (ms) : temps de retour au niveau normal après le seuil.
+
+[prop:Reset button]
+Bouton momentané qui remet le chronomètre à zéro.
+
+[prop:Round]
+Arrondit la période à un nombre entier d'échantillons (fréquences exactes en fs/N).
+
+[prop:SW slew]
+Vitesse du lissage logiciel (1 à 23, plus grand = plus lent).
+
+[prop:Scale]
+Progression du balayage : linéaire ou logarithmique.
+
+[prop:Selected]
+Entrée acheminée vers la sortie quand elle est en mode Select.
+
+[prop:Shape]
+Forme d'onde du générateur : sinus, carré, triangle, dent de scie ou impulsion.
+
+[prop:Slew]
+Vitesse du lissage entre deux réglages (plus petit = plus rapide).
+
+[prop:Slew rate]
+Vitesse du fondu à chaque changement (1 à 23 ; plus grand = plus lent).
+
+[prop:Smoothing]
+Active un filtrage passe-bas de la lecture pour la lisser.
+
+[prop:Soft knee]
+Arrondit le coin de la courbe autour du seuil (transition douce) au lieu d'un coude net.
+
+[prop:Source gain]
+Gain appliqué à une source virtuelle surround (dB).
+
+[prop:Spread frequency]
+Fréquence de séparation de l'élargissement stéréo (Hz) : sous cette fréquence le signal reste centré.
+
+[prop:Start]
+Premier état de la plage parcourue par la machine à états.
+
+[prop:Start frequency]
+Fréquence de départ du balayage (Hz).
+
+[prop:Step]
+Pas d'incrément (compteur) ou indice de vitesse du lissage (1 à 23 ; plus grand = plus lent).
+
+[prop:Steps]
+Nombre de paliers de fréquence du balayage.
+
+[prop:Stop]
+Dernier état de la plage parcourue par la machine à états.
+
+[prop:Sweep step]
+Nombre d'échantillons entre deux pas du balayage.
+
+[prop:Taper]
+Linéaire : la lecture est utilisée telle quelle. Log : loi audio sur la plage Range (dB), pour un potentiomètre de volume.
+
+[prop:Threshold]
+Seuil de déclenchement ou de comparaison.
+
+[prop:Time Constant]
+Constante de temps de la détection (dB/s) : plus grand = réaction plus rapide.
+
+[prop:Time constant]
+Constante de temps de l'effet (plus grand = réaction plus lente).
+
+[prop:Trigger pin]
+Déclenche le balayage depuis une broche d'entrée au lieu du réglage On.
+
+[prop:Type]
+Type de filtre ou de bloc choisi dans la liste.
+
+[prop:Value]
+Valeur constante émise par le bloc DC, au format 5.23 (1,0 = pleine échelle).
+
+[prop:Volume]
+Gain de volume appliqué (dB).
+
+# ---- Per-class overrides: [prop:<class>:<Label>] / [prop:ctl:<class>:<Label>] ----
+
+[prop:limiterAlg:Decay]
+Relâchement du limiteur, codé en exposant entier de 5 à 23 (coefficient 2^-Decay) : plus grand = relâchement plus rapide. SigmaStudio l'étiquette « Decay (db/s) » mais c'est bien un exposant.
+
+[prop:CountAlg:Step]
+Incrément du compteur à chaque impulsion de la commande ; une fois Max atteint, il repart de Initial value.
+
+[prop:StateMachAlg:Start]
+Premier état de la plage parcourue entre Start et Stop (numéros d'états, 0 = premier).
+
+[prop:StateMachAlg:Stop]
+Dernier état de la plage parcourue entre Start et Stop : la machine passe de Start à Stop puis revient à Start.
+
+[prop:EnhanceAlg1940:Threshold]
+Niveau (dB, -24 à +20) à partir duquel l'emphase de basses est réduite ; c'est le MinimumGain relabellé dans SigmaStudio.
+
+[prop:EnhanceAlg1940:Boost]
+Gain maximal d'emphase des basses (0 à +20 dB) : plus grand = emphase plus forte.
+
+[prop:EnhanceAlg_st:Threshold]
+Niveau (dB, -24 à +20) à partir duquel l'emphase de basses est réduite ; c'est le MinimumGain relabellé dans SigmaStudio.
+
+[prop:EnhanceAlg_st:Boost]
+Gain maximal d'emphase des basses (0 à +20 dB) : plus grand = emphase plus forte.
+
+[prop:Chorus1940:Feedback]
+Dose de réinjection de la sortie retardée dans le chorus, en × linéaire (0,625 par défaut) : plus grand = effet plus dense et plus long.
+
+[prop:Chorus1940:LFO rate]
+Vitesse du LFO qui module le retard du chorus (entier SigmaStudio, 63 par défaut) : plus grand = modulation plus rapide.
+
+[prop:PlugStringAlg:Frequency]
+Longueur de la corde pincée, en échantillons de retard : plus grande = note plus grave.
+
+[prop:PlugStringAlg:Feedback]
+Part du signal renvoyée dans la boucle de la corde, en % (99 % par défaut) : proche de 100 %, la note tient longtemps.
+
+[prop:PhatStereoAlg1940:Cutoff]
+Fréquence de coupure du filtre qui sépare la partie à élargir (Hz).
+
+[prop:PhatStereoAlg1940:Level]
+Niveau de l'effet d'élargissement stéréo (dB, -70 par défaut = effet quasi absent).
+
+[prop:SuperPhatAlg:Effect]
+Force de l'élargissement stéréo.
+
+[prop:SuperPhatAlg:Spread frequency]
+Fréquence sous laquelle le signal reste centré (Hz) : au-dessus, le stéréo est élargi.
+
+[prop:Native.FirstOrder:Type]
+Type de filtre : passe-bas, passe-haut, plateau bas, plateau haut, passe-tout ou coupe-bande DC (pente douce de 6 dB/octave).
+
+[prop:Native.FirstOrder:Cutoff]
+Fréquence de coupure du coupe-bande DC (Hz, 0,1 à 50) : retire la composante continue.
+
+[prop:Native.FirstOrder:Frequency]
+Fréquence de coupure du filtre (Hz, 20 Hz à 20 kHz).
+
+[prop:Native.FirstOrder:Gain]
+Gain du plateau (dB) pour les types Low shelf et High shelf ; sans effet sur les autres types.
+
+[prop:Native.Crossover:Low Invert]
+Inverse la polarité de la bande grave (Low) : utile pour raccorder un haut-parleur monté à l'envers.
+
+[prop:Native.Crossover:High Invert]
+Inverse la polarité de la bande aiguë (High).
+
+[prop:Native.Crossover:Low Frequency]
+Fréquence de séparation entre la bande grave et la bande suivante (Hz, 20 Hz à 20 kHz).
+
+[prop:Native.Crossover:High Frequency]
+Fréquence de séparation entre la bande aiguë et la bande précédente (Hz, 20 Hz à 20 kHz).
+
+[prop:Native.Crossover:Low Gain]
+Gain appliqué à la bande grave (dB, -10 à +10).
+
+[prop:Native.Crossover:High Gain]
+Gain appliqué à la bande aiguë (dB, -10 à +10).
+
+[prop:Native.Crossover:Phase-aligned]
+Cale la phase des bandes : les filtres sont choisis pour que les bandes se recombinent sans creux ; demande des pentes Linkwitz-Riley identiques de part et d'autre de chaque coupure.
+
+[prop:Native.Crossover:Link corners]
+Un seul réglage pour toutes les coupures : elles se déplacent ensemble et les bandes restent jointives.
+
+[prop:Native.Crossover:Phase-aligned (disabled)]
+Le calage de phase demande des pentes Linkwitz-Riley identiques de part et d'autre de chaque coupure : avec un autre type de filtre, il n'est pas disponible.
+
+[prop:Native.Mixer:Channels]
+Largeur de chaque entrée et sortie, en canaux : 2 = paires stéréo (un Input L/R par entrée), 1 = mono.
+
+[prop:Native.Mixer:Inputs]
+Nombre d'entrées du mélangeur, chacune aussi large que Channels ; retirer une entrée supprime ses fils.
+
+[prop:Native.Mixer:Outputs]
+Nombre de sorties du mélangeur, chacune avec son propre mode ; retirer une sortie supprime ses fils.
+
+[prop:Native.Mixer:Mode]
+Mode de la sortie : Mix (un gain par entrée), Select (une seule entrée choisie), Crossfade (fondu entre A et B) ou Route (l'entrée choisie va vers la sortie Route sélectionnée).
+
+[prop:Native.Mixer:Pin]
+Lit l'index (0 = première entrée) ou la position (0 = A, 1 = B) sur une broche de contrôle au lieu du réglage à l'écran.
+
+[prop:Native.Mixer:Position]
+Position du fondu entre A et B : 0 = seulement A, 1 = seulement B, entre les deux = mélange.
+
+[prop:Native.Mixer:Slew]
+Vitesse du fondu quand la position ou la sélection change (plus petit = plus rapide).
+
+[prop:Native.Mixer:A]
+Entrée placée en position A (position 0) du fondu.
+
+[prop:Native.Mixer:B]
+Entrée placée en position B (position 1) du fondu.
+
+[prop:Native.Mixer:Crosspoint gain]
+Gain en dB du point de croisement entrée/sortie (0 dB = inchangé) ; clic droit pour revenir à 0 dB ou couper.
+
+[prop:Native.Mixer:The only input]
+Le mélangeur n'a qu'une entrée : elle est toujours la seule sélectionnée.
+
+[prop:Native.Mixer:Selected by the control pin]
+La sélection vient de la broche de contrôle : elle ne se règle pas ici.
+
+[prop:Native.Mixer:Route this input]
+Coche cette entrée pour que la sortie Route la transporte.
+
+[prop:Native.Mixer:Input A]
+Entrée placée en position A (0) du fondu.
+
+[prop:Native.Mixer:Input B]
+Entrée placée en position B (1) du fondu.
+
+[prop:Native.Mixer:Routed by the control pin]
+La destination de l'entrée routée est lue sur la broche de contrôle : elle ne se règle pas ici.
+
+[prop:Native.Mixer:Carry the routed input]
+Coche cette sortie pour qu'elle transporte l'entrée routée.
+
+[prop:Native.Mixer:Route this input instead]
+Décoche la sortie qui transporte l'entrée routée et coche celle-ci : l'entrée change de destination.
+
+[prop:Native.Mixer:Control pin]
+Broche d'entrée qui porte la sélection (0 = première entrée) au format 28.0 ; None = réglage à l'écran.
+
+[prop:Native.Mixer:Selected]
+Entrée acheminée vers la sortie en mode Select.
+
+[prop:Native.Mixer:Slew rate]
+Vitesse du fondu à chaque changement de sélection (1 à 23 ; plus grand = plus lent).
+
+[prop:Native.Mixer:Input N]
+Gain de l'entrée N vers la sortie (dB, -30 à +6).
+
+[prop:Native.Mixer:Output N mode]
+Mode de la sortie N : Mix, Select, Crossfade ou Route.
+
+[prop:Native.Mixer:Output N control pin]
+Broche de contrôle de la sortie N (sélection ou position) ; None = réglage à l'écran.
+
+[prop:Native.Mixer:Output N selected]
+Entrée acheminée vers la sortie N lorsque son mode est Select.
+
+[prop:Native.Compare:Mode]
+Condition comparée : entrée au-dessus du seuil, passage (front), zéro, etc. ; la sortie vaut 1 si elle est vraie, 0 sinon.
+
+[prop:Native.Compare:Hysteresis]
+Hystérésis : une fois enclenché, le comparateur ne retombe qu'en dessous de seuil − hystérésis (évite les commutations sur un signal bruité).
+
+[prop:ctl:Native.Compare:Hysteresis]
+Écart en pleine échelle (FS) entre le seuil d'enclenchement et celui de retombée ; 0 = pas d'hystérésis.
+
+[prop:Native.Compare:Threshold]
+Seuil de comparaison, de -1 à +1 en pleine échelle (FS).
+
+[prop:Native.Compare:Output bit]
+Numéro du bit (0 à 27) où écrire le résultat 0/1, à lire par les blocs logiques.
+
+[prop:Native.AuxAdc:Channel]
+Canal d'entrée auxiliaire (ADC 0 à 3) : sa broche doit être réglée en Aux ADC dans le matériel.
+
+[prop:Native.AuxAdc:Taper]
+Linéaire : la lecture est utilisée telle quelle. Log : loi audio sur la plage Range (dB), pour un potentiomètre de volume.
+
+[prop:Native.AuxAdc:Smoothing]
+Active un filtrage passe-bas de la lecture pour la lisser.
+
+[prop:ctl:Native.AuxAdc:Smoothing]
+Constante de temps du lissage de la lecture (ms) : plus grand = plus lisse mais plus lent.
+
+[prop:Native.AuxAdc:Range]
+Plage en dB de la loi logarithmique (20 à 100 dB).
+
+[prop:Native.GpioIn:Pins]
+Nombre de broches lues (1 à 12) ; chacune doit être réglée en entrée GPIO dans le matériel.
+
+[prop:Native.GpioIn:Pin N]
+Broche multipurpose lue par le bit N (MP0…MP11) ; choisir une broche déjà utilisée échange les deux.
+
+[prop:Native.GpioIn:Output]
+Un niveau par broche, ou One code (un nombre dont la broche k pèse 2^k, idéal pour un index de mux).
+
+[prop:Native.GpioIn:Lowest bit]
+Position du bit de poids faible (0 à 27) du code assemblé.
+
+[prop:Native.GpioIn:Bit]
+Numéro de bit (0 à 27) du drapeau de sortie, lorsque Output vaut One code.
+
+[prop:Native.GpioOut:Pin]
+Broche multipurpose pilotée (MP0…MP11) ; elle doit être réglée en sortie GPIO dans le matériel.
+
+[prop:Native.GpioOut:Compare]
+Pilote la broche à 1 quand l'entrée dépasse Threshold, au lieu de recopier le niveau de l'entrée.
+
+[prop:Native.Sine:Outputs]
+Nombre de sinus partageant l'oscillateur (1 à 8), chacune avec sa propre phase.
+
+[prop:Native.Sine:Phase N]
+Déphasage de la sortie N par rapport à l'oscillateur (0 à 360°).
+
+[prop:Native.Sine:Frequency]
+Fréquence des sinus (Hz, 1 à 20 kHz).
+
+[prop:Native.Sine:Level]
+Niveau de sortie (dB, -60 à 0 ; 0 = pleine sortie).
+
+[prop:Native.Sine:On]
+Émet les sinus (décoché = silence).
+
+[prop:Native.Oscillator:Shape]
+Forme d'onde : sinus, carré, triangle, dent de scie ou impulsion.
+
+[prop:Native.Oscillator:Round]
+Arrondit la période à un nombre entier d'échantillons (fréquences exactes en fs/N).
+
+[prop:Native.Oscillator:Duty cycle]
+Rapport cyclique de l'impulsion, en % (part de la période à l'état haut).
+
+[prop:Native.Oscillator:Frequency]
+Fréquence de l'oscillateur (Hz, 1 à 20 kHz).
+
+[prop:Native.Oscillator:Level]
+Niveau de sortie (dB, -60 à 0).
+
+[prop:Native.Oscillator:On]
+Émet le signal (décoché = silence).
+
+[prop:Native.Noise:Color]
+Blanc : spectre plat. Rose : -3 dB par octave (plus grave, plus naturel).
+
+[prop:Native.Noise:On]
+Émet le bruit (décoché = silence).
+
+[prop:Native.Noise:Channels]
+Nombre de canaux de bruit, non corrélés (1 à 8).
+
+[prop:Native.Noise:Level]
+Niveau de sortie (dB, -60 à 0).
+
+[prop:Native.Sweep:Scale]
+Progression de la fréquence de Start à Stop : linéaire ou logarithmique.
+
+[prop:Native.Sweep:Burst]
+Balaye une fois par déclenchement au lieu de répéter en continu.
+
+[prop:Native.Sweep:Trigger pin]
+Déclenche le balayage depuis une broche d'entrée au lieu du réglage On.
+
+[prop:Native.Sweep:Start]
+Fréquence de départ du balayage (Hz).
+
+[prop:Native.Sweep:Stop]
+Fréquence d'arrivée du balayage (Hz).
+
+[prop:Native.Sweep:Steps]
+Nombre de paliers de fréquence du balayage.
+
+[prop:Native.Sweep:Cycles per step]
+Nombre de cycles émis à chaque palier avant de passer au suivant.
+
+[prop:Native.Sweep:On]
+Émet le balayage (décoché = silence).
+
+[prop:Native.Sweep:Level]
+Niveau de sortie (dB, -60 à 0).
+
+[prop:Native.Compressor:Detector]
+RMS : niveau moyen lissé (RMS TC). Peak : niveau instantané, réagit aux crêtes.
+
+[prop:Native.Compressor:Soft knee]
+Arrondit le coin de la courbe autour du seuil (transition douce) au lieu d'un coude net.
+
+[prop:Native.Compressor:Gate]
+Seuil sous lequel le signal est étendu (expandeur) ; -90 dB = désactivé.
+
+[prop:Native.Compressor:Gate ratio]
+Ratio d'expansion (1:N) : 1 = pas d'expansion, 10 ou plus ≈ un gate.
+
+[prop:Native.Compressor:Ratio]
+Taux de compression au-dessus du seuil (N:1) ; 100:1 ≈ limiteur.
+
+[prop:Native.Compressor:Threshold]
+Niveau au-dessus duquel le gain est réduit (dB, -60 à 0).
+
+[prop:Native.Compressor:Hold]
+Maintien (ms) du niveau détecté avant de commencer à relâcher.
+
+[prop:Native.Compressor:Decay]
+Vitesse de récupération du gain (dB/s) : plus grand = retour plus rapide.
+
+[prop:Native.Compressor:RMS TC]
+Constante de temps de la détection RMS (dB/s).
+
+[prop:Native.Compressor:Post gain]
+Ajoute un étage de gain de rattrapage (make-up) en sortie.
+
+[prop:Native.Compressor:Linked]
+Un seul détecteur pour tous les canaux (même gain partout, image stéréo stable), ou un par canal.
+
+[prop:Native.Compressor:Channels]
+Nombre de canaux compressés (1 à 8).
+
+[prop:Native.Envelope:Detector]
+Peak : crête instantanée. RMS : niveau moyen lissé (RMS TC).
+
+[prop:Native.Envelope:Hold]
+Maintien (ms) avant que l'enveloppe ne redescende.
+
+[prop:Native.Envelope:Decay]
+Vitesse de descente de l'enveloppe (dB/s).
+
+[prop:Native.Envelope:RMS TC]
+Constante de temps de la détection RMS (dB/s).
+
+[prop:Native.Envelope:Channels]
+Nombre de canaux suivis (1 à 8).
+
+[prop:Native.LevelMeter:Mode]
+Mode de mesure : RMS (moyenne quadratique lissée du signal) ou Peak (crête instantanée, valeur absolue |x|). Changer de mode reconstruit le bloc.
+
+[prop:Native.LevelMeter:Hold]
+Maintien (ms) du niveau affiché avant qu'il ne commence à redescendre.
+
+[prop:Native.LevelMeter:Decay]
+Vitesse de descente du niveau (dB/s) : plus grand = redescente plus rapide.
+
+[prop:Native.LevelMeter:RMS TC]
+Constante de temps de la détection RMS (dB/s), utilisée en mode RMS.
+
+[prop:Native.Gain:Clickless]
+Ramène progressivement le gain, le mute et la polarité au lieu de commuter net : supprime les claquements.
+
+[prop:Native.Gain:Muted]
+Coupe tous les canaux (silence), avec fondu si clickless.
+
+[prop:Native.Gain:Invert]
+Inverse la polarité de tous les canaux ; décoché Linked pour inverser canal par canal.
+
+[prop:Native.Gain:Linked]
+Un seul gain (et une seule inversion) pour tous les canaux, ou un par canal.
+
+[prop:Native.Gain:Slew]
+Vitesse du fondu du gain (plus petit = plus rapide).
+
+[prop:Native.Gain:Gain]
+Gain appliqué (dB, -80 à 0 ; 0 = signal inchangé).
+
+[prop:Native.Gain:Channels]
+Nombre de canaux réglés (1 à 8).
+
+[prop:Native.Delay:Max delay (samples)]
+Retard maximal que le bloc peut fournir, en échantillons : le bloc réserve la mémoire correspondante.
+
+[prop:Native.Delay:Linked]
+Un seul retard pour tous les canaux, ou un retard par canal.
+
+[prop:Native.Delay:Delay]
+Retard appliqué (échantillons, ou ms / s selon l'unité choisie).
+
+[prop:Native.Delay:Channels]
+Nombre de canaux retardés (1 à 8).
+
+[prop:Native.Clipper:Threshold]
+Niveau au-dessus duquel le signal est coupé net (dBFS, -60 à +24).
+
+[prop:Native.SignalDetect:Combine]
+Comment les niveaux des canaux produisent le niveau détecté : le plus fort ou la somme.
+
+[prop:Native.SignalDetect:GPIO]
+Pilote aussi une broche multipurpose avec le drapeau Silent (None = aucune) ; la broche doit être en sortie GPIO.
+
+[prop:Native.SignalDetect:Threshold]
+Seuil en dB sous lequel le signal est considéré comme absent.
+
+[prop:Native.SignalDetect:Duration]
+Durée de silence avant de signaler Silent (en unités de 2,2 s).
+
+[prop:Native.MinMax:Operation]
+Opération : Max, Min, Abs max des entrées (une sortie), ou |x| par canal.
+
+[prop:Native.MinMax:Inputs]
+Nombre d'entrées comparées (Abs : nombre de canaux).
+
+[prop:Native.EQ:Output gain]
+Ajoute un étage de gain en sortie de l'égaliseur.
+
+[prop:Native.EQ:Bands]
+Nombre de bandes (1 à 32) ; les nouvelles bandes démarrent plates, retirer enlève la dernière.
+
+[prop:Native.EQ:Precision]
+Double : plus précis (surtout les bandes basses) ; Single : moins de ressources DSP.
+
+[prop:Native.EQ:Channels]
+Nombre de canaux égalisés (1 à 8), tous avec les mêmes bandes.
+
+[prop:Native.EQ:Band N Frequency]
+Fréquence centrale ou de coupure de la bande N (Hz, 20 Hz à 20 kHz).
+
+[prop:Native.EQ:Band N Boost]
+Gain de la cloche ou du plateau de la bande N (dB, -15 à +15).
+
+[prop:Native.EQ:Band N Width]
+Largeur de la bande N (Q, pente ou octaves selon le type).
+
+[prop:Native.EQ:Band N Gain]
+Niveau plat appliqué à toute la bande N (dB, -20 à +20).
+
+# ---- Family variant attributes: [prop:attr:<Name>] (no glossary fallback) ----
+
+[prop:attr:Detector]
+Type de détecteur de niveau : RMS (moyenne lissée), Peak (crête instantanée) ou Peak+RMS (les deux combinés pour attraper les crêtes et contrôler la moyenne).
+
+[prop:attr:Channels]
+Nombre de canaux traités : Mono, Stereo ou Multi-channel.
+
+[prop:attr:Curve]
+Modèle de courbe de gain : General (courbe libre ou à seuil/ratio), Standard (seuil, ratio et genou façon compresseur classique) ou Fixed (courbe de limiteur fixe).
+
+[prop:attr:Range]
+Plage de la courbe : Standard (-90 à +6 dB) ou Full (-90 à +24 dB).
+
+[prop:attr:Resolution]
+Standard ou Hi-res : la variante Hi-res utilise une table de courbe à 65 points, plus précise.
+
+[prop:attr:External detector input]
+Mesure le niveau sur une entrée de détection externe (sidechain) au lieu du signal à compresser.
+
+[prop:attr:Gain output]
+Ajoute une sortie qui délivre le gain calculé, pour piloter un autre étage de gain.
+
+[prop:attr:Post gain]
+Ajoute un gain de rattrapage (make-up) en sortie du compresseur.
+
+[prop:attr:Fast release]
+Relâchement rapide : le gain revient plus vite à sa valeur normale après un pic.
+
+[prop:attr:Attack-hold-decay]
+Expose trois réglages de temps : attaque, maintien (Hold) et décroissance (Decay).
+
+[prop:attr:Hold & decay]
+Expose le maintien (Hold) et la décroissance (Decay) ; masqué sur les variantes sans ces réglages.
+
+[prop:attr:Independent channels]
+Chaque canal a son propre détecteur et son propre gain (au lieu d'un détecteur partagé).
+
+[prop:attr:Compression display]
+Affiche la réduction de gain en temps réel dans SigmaStudio (les réglages et le calcul ne changent pas).
+
+[prop:attr:Limit indicator]
+Ajoute une sortie 0/1 indiquant que le limiteur agit.
+
+[prop:attr:Precision]
+Double : moins de bruit de quantification ; Single : moins de ressources DSP.
+
+[prop:attr:Ways]
+Nombre de bandes du répartiteur : 2 (grave + aigu) ou 3 (grave + médium + aigu).
+
+[prop:attr:Slew]
+Lissage des changements : None (commutation nette) ou Clickless (fondu sans claquement).
+
+[prop:attr:Control]
+Commande du réglage : Slider (à l'écran) ou External input (piloté par une entrée).
+
+[prop:attr:Volume]
+Volume réglé à l'écran (Slider) ou reçu d'un signal externe (External input).
+
+[prop:attr:Type]
+Type de bloc : pour un mélangeur, Single control (un gain commun), Multiple controls (un gain par entrée) ou Stereo ; pour le bass boost, Boost ou Enhancement.
+
+[prop:attr:Graph]
+Une courbe de gain (Single) ou deux (Dual).
+
+[prop:attr:Clickless]
+Fondu doux lors des changements de sélection (sans claquement).
+
+[prop:attr:Waveform]
+Forme d'onde : Sine, Square, Triangle, Sawtooth ou Pulse.
+
+[prop:attr:Phase & gain]
+Ajoute, pour chaque sortie, un réglage de gain et de phase.
+
+[prop:attr:Variant]
+Variante du VCO : Standard, Quadrature (sorties en quadrature), Flexible phase, Reset phase ou Pulse (fréquence et rapport cyclique par pins).
+
+[prop:attr:Scale]
+Échelle du balayage : Linear (linéaire) ou Logarithmic (logarithmique).
+
+[prop:attr:Fstart = Fstop gives]
+Quand la fréquence de départ égale celle d'arrivée : Continuous tone (ton continu) ou Tone burst (un éclat puis silence à chaque balayage).
+
+[prop:attr:External trigger]
+Le balayage démarre sur une broche de déclenchement.
+
+[prop:attr:Seed]
+Variante avec graine : le bruit peut être reproduit à l'identique.
+
+[prop:attr:Accuracy]
+Calcul standard ou accurate (plus précis, pour une enveloppe déterministe).
+
+[prop:attr:External decay]
+La vitesse de décroissance vient d'une broche (Decay Value) au lieu du réglage.
+
+[prop:attr:Frequency & Q]
+Fréquence et Q réglés au panneau, ou fournis par des broches (Q seul, ou Q et fréquence).
+
+[prop:attr:Order]
+Ordre du filtre : 2nd (2e ordre) ou 1st (1er ordre).
+
+[prop:attr:Slew between entries]
+Lisse le passage d'une entrée de la table de filtres à l'autre (sans claquement).
+
+[prop:attr:Function]
+Fonction : Max (le plus grand) ou Min (le plus petit).
+
+[prop:attr:Absolute value]
+Compare les valeurs absolues (|x|) au lieu des valeurs signées.
+
+[prop:attr:Hold]
+Maintient le maximum atteint jusqu'à la remise à zéro, au lieu de suivre le signal.
+
+[prop:attr:Edge]
+Front qui déclenche le one-shot : Rise (montant) ou Fall (descendant).
+
+[prop:attr:Reset input]
+Ajoute une broche de remise à zéro / réarmement.
+
+[prop:attr:Inputs]
+Nombre d'entrées de la condition : 2 ou 4.
+
+[prop:attr:Output format]
+Format du 0/1 : 5.23 (valeur flottante, pour l'audio) ou 28.0 (entier, pour la logique).
+
+# ---- Properties editor UI labels: [prop:ui:<Label>] (strict, no glossary fallback) ----
+
+[prop:ui:Filter Type]
+Type de filtre de la coupure : Linkwitz-Riley, Butterworth ou Bessel, avec la pente (12, 24 ou 48 dB/oct.).
+
+[prop:ui:Name]
+Nom du bloc affiché sur la feuille de schéma (sans effet sur le rendu audio).
+
+[prop:ui:Advanced (raw coefficients)]
+Coefficients bruts écrits en mémoire de paramètres, calculés à partir des réglages ci-dessus : à ouvrir pour vérifier ou déboguer.
+
+[prop:ui:Delay unit]
+Unité d'affichage du retard (échantillons, ms ou s) ; double-clic pour passer à l'unité suivante.
+
+[prop:ui:Max delay]
+Retard maximal que le bloc peut fournir : borne le réglage Delay et la mémoire réservée.
+
+[prop:ui:Delay reserve]
+Mémoire réservée pour la ligne de retard (taille de la ligne et mémoire consommée).
+
+[prop:ui:Reserve more (live tuning)]
+Réserve de la place mémoire pour augmenter le retard en direct (Live) sans recompiler.
+
+[prop:ui:Reserve up to]
+Coche pour réserver de la mémoire jusqu'à la valeur choisie.
+
+[prop:ui:Compression curve]
+Courbe de compression seuil/ratio : le gain appliqué est (sortie − entrée) ; les réglages ci-dessous la façonnent.
+
+[prop:ui:Threshold]
+Niveau au-dessus duquel le gain est réduit (dB).
+
+[prop:ui:Ratio]
+Taux de compression au-dessus du seuil (N:1 ; 100 ≈ limiteur).
+
+[prop:ui:Expander ratio]
+Taux d'expansion sous le seuil (1:N ; 1 = aucun).
+
+[prop:ui:Knee %]
+Largeur du genou arrondi autour du seuil, en % (1 % = coude net).
+
+[prop:ui:Gain curve]
+Courbe de gain (niveau d'entrée en abscisse, niveau de sortie en ordonnée) : le gain appliqué est (sortie − entrée).
+
+[prop:ui:Gain curve in Advanced]
+Cette cellule utilise les coefficients bruts d'origine : la courbe n'est pas encore éditable ici.
+
+[prop:ui:Edit as curve]
+Remplace la table d'origine par une courbe 1:1 (aucun changement de gain) éditable graphiquement.
+
+[prop:ui:Mode]
+Méthode de réglage de la courbe : Standard (seuil, ratio, gate…) ou Breakpoints (points libres).
+
+[prop:ui:Standard]
+Réglage par seuil, ratio, gate et ratio d'expansion.
+
+[prop:ui:Breakpoints]
+Dessine la courbe point par point : glisser les points sur le graphique ou les éditer dans la liste.
+
+[prop:ui:Knee]
+Genou de la courbe : Soft arrondit les coins, Hard les garde nets.
+
+[prop:ui:Hard]
+Coude net au seuil (pas d'arrondi).
+
+[prop:ui:Soft]
+Arrondit le coude de la courbe autour du seuil.
+
+[prop:ui:Reset 1:1]
+Remet la courbe à 1:1 (aucun changement de gain) : ratio 1:1, pas de gate.
+
+[prop:ui:Breakpoints list]
+Liste des points (entrée dB → sortie dB) qui définissent la courbe.
+
+[prop:ui:Remove]
+Supprime ce point.
+
+[prop:ui:Add point]
+Ajoute un point au milieu du segment le plus large.
+
+[prop:ui:Computed from the controls]
+Valeur calculée automatiquement à partir des réglages ci-dessus ; non modifiable directement.
+
+[prop:ui:Set by its control above]
+Valeur fixée par le réglage ci-dessus ; non modifiable directement.
+
+[prop:ui:Raw coefficient]
+Coefficient brut au format 5.23 écrit en mémoire.
+
+[prop:ui:Zero delay warning]
+Un retard de 0 échantillon ne retarde rien : le bloc laisse passer le signal immédiatement.
+
+[prop:ui:Input N]
+Entrée du canal N.
+
+[prop:ui:Output N]
+Sortie du canal N.
+
+[prop:ui:Channel N]
+Canal N.
+
+[prop:ui:Band N]
+Bande N de l'égaliseur.
+
+[prop:ui:Section N]
+Section N du filtre.
+
+[prop:ui:Filter]
+Filtre (bande unique).
+
+[prop:ui:Crossover filter design]
+Répartition en bandes : fréquences de coupure, type de filtre et inversion de polarité de chaque bande.
+
+[prop:ui:Second-order filter]
+Filtre biquad du second ordre (pente 12 dB/octave) : réponse en fréquence, pôles et phase.
+
+[prop:ui:First-order filter]
+Filtre du premier ordre (pente douce de 6 dB/octave).
+
+[prop:ui:Parametric EQ (multi-band)]
+Courbe de réponse de l'égaliseur paramétrique et ses bandes ; glisser les points modifie fréquence, gain et largeur.
+
+[prop:ui:Show phase]
+Affiche la phase de la réponse sous le graphique.
+
+[prop:ui:Link Enable]
+Relie les réglages de toutes les bandes : modifier une bande modifie les autres.
+
+[prop:ui:High-pass edge]
+Coupure haute du médium (entre grave et médium) : fréquence, type et pente.
+
+[prop:ui:Low-pass edge]
+Coupure basse du médium (entre médium et aigu).
+
+[prop:ui:Corner Freq]
+Fréquence de coupure de cette limite de bande (Hz).
+
+[prop:ui:Gain]
+Gain appliqué à cette bande (dB).
+
+[prop:ui:Mid Band]
+Bande médium (3 voies) : sortie entre le grave et l'aigu.
+
+[prop:ui:High Pass]
+Bande aiguë (high) : sortie au-dessus de la dernière coupure.
+
+[prop:ui:Low Pass]
+Bande grave (low) : sortie sous la première coupure.
+
+[prop:ui:Invert]
+Inverse la polarité de cette bande.
+
+[prop:ui:Low-High]
+Coupure entre la bande grave et la bande aiguë (2 voies).
+
+[prop:ui:Low-Mid]
+Coupure entre la bande grave et la bande médium (3 voies).
+
+[prop:ui:Mid-High]
+Coupure entre la bande médium et la bande aiguë (3 voies).
+
+[prop:ui:not on 2-way]
+Disponible uniquement sur un répartiteur 3 voies (absent en 2 voies).
+
+[prop:ui:Invert high 2-way]
+Sur un répartiteur 2 voies, l'inversion de la bande aiguë se fait ici.
+
+[prop:ui:EQ filter type]
+Type de la bande : cloche (peaking), plateau (shelf), passe-bas, passe-haut, passe-bande ou coupe-bande.
+
+[prop:ui:Algorithm]
+Algorithme de largeur de la bande : Q, pente (dB/oct.) ou octaves, selon le type.
+
+[prop:ui:Band frequency]
+Fréquence centrale ou de coupure de la bande (Hz).
+
+[prop:ui:Boost]
+Gain de la cloche ou du plateau (dB).
+
+[prop:ui:Width]
+Largeur de la bande : Q, pente (dB/oct.) ou octaves ; double-clic pour changer de réglage.
+
+[prop:ui:Band gain]
+Niveau plat appliqué à toute la bande (dB).
+
+[prop:ui:First-order filter type]
+Type de filtre du 1er ordre : passe-bas, passe-haut, plateau bas, plateau haut, passe-tout ou coupe-bande DC.
+
+[prop:ui:Filter frequency]
+Fréquence de coupure du filtre (Hz).
+
+[prop:ui:Filter gain]
+Gain du plateau (dB), pour les types Low shelf et High shelf.
+
+[prop:ui:Add band]
+Ajoute une bande à la fin de la liste.
+
+[prop:ui:Remove band]
+Retire la dernière bande.
+
+[prop:ui:Bypass]
+Contourne la bande (pass-through) sans la supprimer.
+
+[prop:ui:Delete band]
+Supprime cette bande et ses réglages.
+
+[prop:ui:Limiter with Indicator]
+Courbe et réglages du limiteur ; l'indicateur montre quand il limite.
+
+[prop:ui:Limiter info]
+État du limiteur : réduction de gain et ratio appliqués en direct.
+
+[prop:ui:Live:]
+Valeurs lues en direct sur le circuit (quand une connexion est ouverte).
+
+[prop:ui:limiting]
+Le limiteur agit en ce moment.
+
+[prop:ui:active flag]
+Le limiteur ne limite pas : le drapeau actif est à 0.
+
+[prop:ui:Ratio (plot)]
+Ratio affiché sur le graphique (indicatif) ; la courbe du limiteur, elle, est fixe.
+
+[prop:ui:Gate]
+Seuil sous lequel le signal est étendu (expandeur) ; -90 dB = désactivé.
+
+[prop:ui:Gate ratio]
+Ratio d'expansion sous le seuil (1:N) : 1 = aucun, 10 ou plus ≈ un gate.
+
+[prop:ui:Aux-ADC channel]
+Canal d'entrée auxiliaire lu par le potentiomètre (0 à 3) ; la broche du canal doit être réglée en Aux ADC dans le matériel.
+
+[prop:ui:GPIO pin]
+Broche multipurpose utilisée (MP0…MP11) ; sa fonction se règle dans le matériel (entrée GPIO, Aux ADC, sortie…).
+
+[prop:ui:Crossover channels]
+Nombre de canaux partageant un même répartiteur (un seul dessin et un seul jeu de coefficients) ; réduire retire les canaux en trop avec leurs fils.
+
+[prop:ui:Panel]
+Sélection à l'écran (paramètre) : changer de cas en direct bascule sans recompiler.
+
+[prop:ui:Pin]
+Sélection lue sur une broche d'entrée : l'index est un entier en 28.0 (0 = le premier).
+
+[prop:ui:Hardware]
+Sélection lue sur jusqu'à 3 broches GPIO via une table de correspondance.
+
+[prop:ui:Pot]
+Potentiomètre / tension de commande sur un ADC auxiliaire, découpé en zones égales (une par cas).
+
+[prop:ui:Selector]
+D'où vient la sélection : Panel, Pin, Hardware ou Pot.
+
+[prop:ui:Aux ADC]
+Canal du potentiomètre d'entrée auxiliaire.
+
+[prop:ui:Zones]
+Correspondance entre chaque zone du potentiomètre (en %) et le cas sélectionné.
+
+[prop:ui:Bit N]
+Broche N du code d'entrée ; le bit 0 est la broche la plus à droite.
+
+[prop:ui:Remove pin]
+Retire cette broche de la sélection.
+
+[prop:ui:Add pin]
+Ajoute une broche (jusqu'à 3 broches, soit 8 codes).
+
+[prop:ui:Encoding]
+Correspondance entre les niveaux des broches et le numéro de code (binaire, un seul fil haut, priorité…).
+
+[prop:ui:Otherwise]
+Cas choisi quand aucune combinaison ne correspond (table One-hot ou Priority).
+
+[prop:ui:No pin high]
+Cas choisi quand aucune broche n'est à 1 (table Priority).
+
+[prop:ui:Mapping]
+Table code → cas : pour chaque combinaison (H = haut, L = bas), choisissez le cas sélectionné.
+
+[prop:ui:Selects]
+Cas sélectionné par ce code.
+
+[prop:ui:Inputs]
+Entrées du multiplexeur : pour chaque entrée, le cas qui l'alimente.
+
+[prop:ui:Pass this input]
+Coche pour que cette entrée soit celle qui passe en sortie (un changement de paramètre : Live bascule sans recompiler).
+
+[prop:ui:Select pin chooses]
+Le code arrive par la broche de sélection du multiplexeur : il ne se règle pas ici.
+
+[prop:ui:GPIO chooses]
+Le code de sélection est lu sur les broches GPIO : il ne se règle pas ici.
+
+[prop:ui:Pot chooses]
+Le code de sélection est lu par le potentiomètre sur l'ADC auxiliaire : il ne se règle pas ici.
+
+[prop:ui:Index 0]
+L'index 0 désigne la première entrée.
+
+[prop:ui:Cases]
+Les cas du Switch : chaque cas est un sous-schéma alternatif ; tous tournent sur le DSP, seul le cas actif atteint les sorties.
+
+[prop:ui:Pass this case]
+Bascule le cas actif (changement de paramètre : Live bascule sans recompiler).
+
+[prop:ui:Case pin chooses]
+Le cas actif est choisi par la broche Case : non réglable à l'écran.
+
+[prop:ui:GPIO chooses case]
+Le cas actif est choisi par les broches GPIO : non réglable à l'écran.
+
+[prop:ui:Remove case]
+Supprime ce cas et tout ce qu'il contient.
+
+[prop:ui:Move down]
+Descend ce cas dans la liste.
+
+[prop:ui:Move up]
+Remonte ce cas dans la liste.
+
+[prop:ui:Open case]
+Ouvre ce cas dans le sous-schéma pour l'éditer.
+
+[prop:ui:Add case]
+Ajoute un cas vide à la fin de la liste.
+
+[prop:ui:Transition]
+Comment le switch passe d'un cas à l'autre : Slewed (fondu) ou Instant.
+
+[prop:ui:Slewed (clickless)]
+Fondu en douceur entre les cas, sans claquement.
+
+[prop:ui:Instant]
+Bascule sur l'échantillon suivant (peut claquer sur l'audio).
+
+[prop:ui:DSP budget]
+Coût de chaque cas en programme, mémoire et paramètres par rapport aux limites du DSP.
+
+[prop:ui:Program]
+Part des instructions utilisées (limite de 1016 par échantillon).
+
+[prop:ui:Memory]
+Part de la mémoire de données (DATA RAM) utilisée.
+
+[prop:ui:Parameters]
+Part de la mémoire de paramètres (PARAM RAM) utilisée.
+
+[prop:ui:Switching]
+Coût du multiplexage entre les cas (logique qui aiguille le cas actif vers les sorties).
+
+[prop:ui:Total]
+Total des cas et du multiplexage.
+
+[prop:ui:Compile costs]
+Compilez le projet pour voir le coût de chaque cas.
+
+[prop:ui:No variant]
+Aucune variante ne satisfait cette combinaison d'attributs.
+
+[prop:ui:Link corners]
+Un seul réglage pour toutes les coupures : elles se déplacent ensemble.
+
+[prop:ui:Low corner]
+Fréquence de la coupure basse (entre la bande grave et la suivante).
+
+[prop:ui:High corner]
+Fréquence de la coupure haute.
+
+[prop:ui:Link bands]
+Relie les bandes : modifier une bande modifie les autres.
+
+[prop:ui:Add unit]
+Ajoute une unité répétée (canal, entrée, bande…) au bloc.
+
+[prop:ui:Remove unit]
+Retire la dernière unité répétée (les fils qui y sont reliés sont supprimés).

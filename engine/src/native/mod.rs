@@ -24,6 +24,7 @@ pub mod eq;
 pub mod first_order;
 pub mod gain;
 pub mod gpio;
+pub mod level_meter;
 pub mod minmax;
 pub mod mixer;
 pub mod noise;
@@ -45,6 +46,7 @@ pub use eq::Equalizer;
 pub use first_order::FirstOrder;
 pub use gain::Gain;
 pub use gpio::{GpioIn, GpioOut, GpioOutput};
+pub use level_meter::{LevelMeter, MeterMode};
 pub use minmax::{MinMax, MinMaxOp};
 pub use mixer::Mixer;
 pub use noise::Noise;
@@ -105,6 +107,8 @@ pub enum NativeBlock {
     SignalDetect(SignalDetect),
     /// [`Envelope`]: N-channel RMS / average / peak envelope follower, shared constants.
     Envelope(Envelope),
+    /// [`LevelMeter`]: a one-channel RMS / peak level meter with no audio output, read back live.
+    LevelMeter(LevelMeter),
     /// [`Compare`]: per-channel threshold, crossing or zero comparator producing a control signal.
     Compare(Compare),
     /// [`MinMax`]: max / min / abs-max of N inputs, or abs of N channels.
@@ -240,6 +244,13 @@ const REGISTRY: &[NativeInfo] = &[
         "An envelope follower (RMS, average, peak or inter-sample peak) on 1 to 8 channels sharing one \
          set of time constants.",
         envelope::REPLACES,
+    ),
+    block(
+        level_meter::CLASS,
+        "Level Meter",
+        "A one-channel level meter (RMS or peak) with hold and decay and no audio output: its level \
+         word is read back live over the control port.",
+        level_meter::REPLACES,
     ),
     block(
         compare::CLASS,
@@ -425,6 +436,7 @@ pub const PRESETS: &[Preset] = &[
     preset("Envelope (peak)", envelope::CLASS, |channels| {
         NativeBlock::Envelope(Envelope { channels, detector: EnvelopeDetector::Peak, ..Envelope::default() })
     }),
+    preset("Level Meter", level_meter::CLASS, |_| NativeBlock::LevelMeter(LevelMeter::default())),
     preset("Compare", compare::CLASS, |channels| {
         NativeBlock::Compare(Compare { channels, ..Compare::default() })
     }),
@@ -519,6 +531,7 @@ impl NativeBlock {
             NativeBlock::Sweep(w) => w,
             NativeBlock::SignalDetect(g) => g,
             NativeBlock::Envelope(g) => g,
+            NativeBlock::LevelMeter(g) => g,
             NativeBlock::Compare(g) => g,
             NativeBlock::MinMax(g) => g,
             NativeBlock::AuxAdc(g) => g,
@@ -545,6 +558,7 @@ impl NativeBlock {
             NativeBlock::Sweep(w) => w,
             NativeBlock::SignalDetect(g) => g,
             NativeBlock::Envelope(g) => g,
+            NativeBlock::LevelMeter(g) => g,
             NativeBlock::Compare(g) => g,
             NativeBlock::MinMax(g) => g,
             NativeBlock::AuxAdc(g) => g,
@@ -670,6 +684,19 @@ pub struct Reference {
     pub outputs: Vec<PinRef>,
 }
 
+/// A data-RAM slot of a native block's body exposed as a live-readback tap: the slot is named in
+/// the generator's `#define_data` declarations (without `@inst`), and the compiler creates a
+/// [`crate::compile::ReadbackPoint`] for its address with this label and kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadbackSlot {
+    /// The body's `#define_data` slot name (e.g. `"level"`).
+    pub slot: String,
+    /// Human label of the readback point.
+    pub label: &'static str,
+    /// What the value means (level / flag / …).
+    pub kind: crate::compile::ReadbackKind,
+}
+
 /// A native block's code generator and its metadata.
 ///
 /// Settings split into **structural** ones (anything that changes the program or the `spi_map`:
@@ -718,6 +745,12 @@ pub trait NativeGen {
     /// Bring every setting into range (a corrupt or hand-edited file): structural values clamped,
     /// non-finite tunables reset to their defaults. A valid block is left unchanged.
     fn sanitize(&mut self);
+
+    /// Data-RAM slots of the block's body the host reads live (e.g. a meter's level word). The
+    /// compiler turns each into a [`crate::compile::ReadbackPoint`] with its Data Capture setting.
+    fn readback_slots(&self) -> Vec<ReadbackSlot> {
+        Vec::new()
+    }
 }
 
 /// The `spi_map` name of native coefficient `name` in the `ord`-th (1-based, emission order)

@@ -70,7 +70,7 @@ gets a "!" note.
 | Generators | **DC**, **Sine**, **Quadrature sine**, **Square**, **Triangle**, **Saw**, **Pulse**, **White noise**, **Pink noise**, **Sweep** |
 | Meters & Detection | **Signal detect** (1.0 when silent), **Envelope (RMS)**, **Envelope (peak)** |
 | Math & Logic | **Compare**, **Compare (hysteresis)**, **Crossing detect**, **Max**, **Min**, **Abs max**, **Abs** |
-| Inputs & Outputs | **Aux ADC**, **Volume pot**, **GPIO input**, **GPIO code**, **GPIO output** (its pin must be a GPIO output in the hardware settings) |
+| Inputs & Outputs | **Aux ADC**, **Volume pot** (picking a channel sets its MP pin to Aux ADC and enables the control ADC), **GPIO input**, **GPIO code**, **GPIO output** (its pin must be a GPIO output in the hardware settings) |
 
 Several entries are one block with different starting settings: a Filter is a one-band Parametric
 EQ and can grow more bands; Limiter and Noise gate are compressors. More native blocks are planned
@@ -332,8 +332,13 @@ Import brings cells, wiring, positions, parameters, EQ / crossover settings and 
 in SigmaStudio's compile order: a project of supported cells compiles to exactly SigmaStudio's
 program. The **import report** lists what didn't map; cells this version can't build stay as
 placeholders to delete or replace.
-- **File ▸ Export .dat + EEPROM…**: `program_data.dat`, `spi_map.dat` (SigmaStudio-compatible) and
-  `adau_boot.bin` (self-boot EEPROM image) into a folder.
+- **File ▸ Export .dat + EEPROM + PARAM.h…**: `program_data.dat`, `spi_map.dat`
+  (SigmaStudio-compatible), `adau_boot.bin` (self-boot EEPROM image) and `PARAM.h` into a folder.
+  `PARAM.h` is a C header of every block's parameter-RAM addresses, like SigmaStudio's
+  `*_PARAM.h`: one `MOD_<BLOCK>` section per block, with `MOD_<BLOCK>_<COEFF>_ADDR` (word address,
+  decimal) and `_FIXPT` (default 5.23 value) per coefficient, the control-port map and a
+  `param_5_23()` helper — for an external controller (ESP32, MCU) tuning the DSP over I2C. The
+  addresses follow the design and the compiler mode, so export it with the program it describes.
 
 <details><summary>Reading a project from a script</summary>
 
@@ -450,9 +455,16 @@ pins. Saved with the project.
 
 - **Configure + start the chip**: send these registers with every download and EEPROM write;
   unticked, the board keeps its own setup.
-- **Set as default**: what File ▸ New and the examples start from.
-- **Reset to default**: load your default into the project (undoable).
+- **Set as default**: what File ▸ New and the examples start from. Without a default file they
+  start from the Wondom APM2 board's setup: pots on MP2/MP3/MP8/MP9 as Aux ADC, DACs powered,
+  control ADC enabled (`0x0820 = 0x44FF44`, `0x0821 = 0x00FF00`, `0x0822 = 0x0000`,
+  `0x0824 = 0x8000`).
+- **Reset to default**: load your default (the APM2 setup unless Set as default changed it) into
+  the project (undoable).
 - **Reset to baseline**: SigmaStudio's default register values.
+- **Wondom APM2 pots** (multipurpose-pins section): set the project's configuration to the
+  board's pot wiring — the same preset as the default above — in one click; **All GPIO-input pins
+  to Aux ADC** and **All non-serial pins to Aux ADC** convert broader sets of pins.
 
 ![Hardware configuration](img/hardware.png)
 

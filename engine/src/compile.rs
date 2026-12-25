@@ -1316,6 +1316,50 @@ pub enum ReadbackKind {
     Index,
 }
 
+/// Core registers selectable by an ADAU1701 Data Capture register (datasheet Tables 27/28/43/44).
+pub mod capture_rs {
+    /// Multiplier X input.
+    pub const X_INPUT: u8 = 0b00;
+    /// Multiplier Y input.
+    pub const Y_INPUT: u8 = 0b01;
+    /// MAC output (`MAC_out`).
+    pub const MAC_OUT: u8 = 0b10;
+    /// Accumulator feedback (`Accum_fback`).
+    pub const ACCUM_FBACK: u8 = 0b11;
+}
+
+/// Control-port addresses of the two Data Capture registers (0x081A Capture 0, 0x081B Capture 1).
+pub const CAPTURE0_ADDR: u16 = 0x081A;
+pub const CAPTURE1_ADDR: u16 = 0x081B;
+
+/// An ADAU1701 Data Capture setting: the program step and core register a capture register latches.
+/// Written to 0x081A/0x081B as two bytes: `PC[9:0] << 2 | RS[1:0]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataCapture {
+    /// Program step (0..1023) whose selected core register is latched.
+    pub pc: u16,
+    /// Core register select, one of [`capture_rs`].
+    pub rs: u8,
+}
+
+impl DataCapture {
+    /// The 16-bit Data Capture register word: `(pc << 2) | rs`.
+    pub fn word(self) -> u16 {
+        ((self.pc & 0x03FF) << 2) | u16::from(self.rs & 0b11)
+    }
+}
+
+/// Time to leave between programming a Data Capture register and reading it back: at least one
+/// audio frame (48 kHz = 20.8 µs) with plenty of margin, so the chip has latched a fresh sample.
+pub const CAPTURE_SETTLE: std::time::Duration = std::time::Duration::from_micros(100);
+
+/// Decode the 3 big-endian bytes a Data Capture register returns into the sample value: signed
+/// 5.19 (24-bit two's complement, 19 fractional bits) — the 5.23 word with its 4 LSBs dropped.
+pub fn decode_capture_5_19(bytes: [u8; 3]) -> f32 {
+    let raw = ((bytes[0] as u32) << 16) | ((bytes[1] as u32) << 8) | (bytes[2] as u32);
+    (((raw << 8) as i32) >> 8) as f32 / 524_288.0
+}
+
 /// A single live-readback tap: the parameter-RAM address whose 5.23 word holds a cell's readable
 /// value at runtime, plus enough identity to attach the reading to a node/pin in the UI. Produced
 /// by [`CompiledProgram::readback_points`] for the readback-capable cells actually present.
@@ -1334,6 +1378,46 @@ pub struct ReadbackPoint {
     pub addr: u16,
     /// What the value means (level / ratio / flag) for display.
     pub kind: ReadbackKind,
+    /// Data Capture setting that latches this value on the real chip (program step of the
+    /// instruction producing the stored word + core register select), when the compiler located
+    /// it. `None` when the output is not stored from an accumulator this compiler can pinpoint.
+    pub capture: Option<DataCapture>,
+}
+
+impl ReadbackPoint {
+    /// The 16-bit Data Capture register word for this point (`(pc << 2) | rs`), if any.
+    pub fn capture_word(&self) -> Option<u16> {
+        self.capture.map(DataCapture::word)
+    }
+}
+
+/// Constant hardware offset between an instruction's program step in Program RAM and the `PC` the
+/// ADAU1701 Data Capture register (`0x081A`) actually latches for that instruction: the chip
+/// answers at `program step + 4` (measured on a real board: a producer at PC 38 captured at
+/// PC 42, and one at PC 84 at PC 88, RS=2; independent of the program's length).
+const DATA_CAPTURE_PC_OFFSET: u16 = 4;
+
+/// The Data Capture setting for the value stored to data-RAM address `addr` within one cell's
+/// program steps `[start, end)`: the step of the instruction that produced the stored accumulator
+/// (`MAC_out`, RS=2), i.e. the MAC writing the accumulator the store reads (normally the
+/// instruction straight before the `data[x] = accum0` store), shifted by
+/// [`DATA_CAPTURE_PC_OFFSET`] to the `PC` the chip's Data Capture register latches in Program
+/// RAM. See docs/internals/LIVE-READBACK-PLAN.md.
+fn capture_for_store(program: &[u64], start: usize, end: usize, addr: u16) -> Option<DataCapture> {
+    let store = (start..end).rev().find(|&pc| {
+        let w = crate::word::Word::decode(program[pc]);
+        w.reg_dest == crate::word::reg_dest::DATA && w.data_addr == addr
+    })?;
+    let sw = crate::word::Word::decode(program[store]);
+    let acc = match sw.mux {
+        crate::word::mux::ACCUM0 => crate::word::reg_dest::ACCUM0,
+        crate::word::mux::ACCUM1 => crate::word::reg_dest::ACCUM1,
+        crate::word::mux::ACCUM2 => crate::word::reg_dest::ACCUM2,
+        _ => return None,
+    };
+    let producer = (start..store).rev().find(|&pc| crate::word::Word::decode(program[pc]).reg_dest == acc)?;
+    let pc = u16::try_from(producer).ok()?.checked_add(DATA_CAPTURE_PC_OFFSET).filter(|&pc| pc < 1024)?;
+    Some(DataCapture { pc, rs: capture_rs::MAC_OUT })
 }
 
 /// The full result of compiling an IC schematic: the 1024-word program plus the parameter-RAM
@@ -1575,17 +1659,22 @@ impl CompiledProgram {
         emitted.max(last).clamp(1, self.program.len().max(1))
     }
 
-    /// The **self-boot EEPROM image**, laid out exactly as SigmaStudio writes it (see
-    /// [`crate::download::eeprom_image`]): core stop, NOP padding, interface registers, the used
-    /// parameter words (`coeff_used`, at least 1), the used program words ([`Self::program_len`]),
-    /// the control registers + core run, and the `0x06` end message.
+    /// The **self-boot EEPROM image**: SigmaStudio's layout (see [`crate::download::eeprom_image`]):
+    /// core stop, NOP padding, interface registers, the used parameter words (`coeff_used`, at least
+    /// 1), the program, the control registers + core run, and the `0x06` end message.
+    ///
+    /// All 1024 program words are written (NOPs past [`Self::program_len`]), not just the used
+    /// words as SigmaStudio trims them: the DSP's program RAM is not cleared by a power cycle and the
+    /// core runs all 1024 words every sample, so anything left in the RAM after the program would
+    /// still execute — on an APM2 board a stale word there wrote the right DAC back, and the volume
+    /// potentiometer only controlled the left channel after a self-boot. The tests check its layout
+    /// against SigmaStudio's trimmed image word for word.
     ///
     /// The image always configures and starts the chip (a self-boot has no earlier setup to rely
     /// on), whatever `hw.emit_registers` says; that flag only affects the live download.
     pub fn eeprom_image(&self, hw: &crate::hardware::HardwareConfig) -> Vec<u8> {
         let params = self.param_ram_words(self.coeff_used.max(1) as usize);
-        let mut program = self.program_words_5b();
-        program.truncate(self.program_len());
+        let program = self.program_words_5b();
         crate::download::eeprom_image(hw, &params, &program)
     }
 }
@@ -2060,6 +2149,7 @@ fn compile_ic_with(ic: &Ic, elide_nops: bool) -> Result<(CompiledProgram, usize)
                             pin: 1,
                             addr,
                             kind: ReadbackKind::Index,
+                            capture: None,
                         });
                     }
                 }
@@ -2074,6 +2164,26 @@ fn compile_ic_with(ic: &Ic, elide_nops: bool) -> Result<(CompiledProgram, usize)
                                 pin,
                                 addr,
                                 kind,
+                                capture: None,
+                            });
+                        }
+                    }
+                }
+                // Native blocks can expose data-RAM slots of their own body as readback taps
+                // (e.g. a level meter's `level` word): the slot's address is where the body
+                // stores it, and the Data Capture pass below fills in its setting.
+                if let Some(block) = &cell.native {
+                    let (sym, _) = &cell_sym[&cell.id];
+                    for slot in block.generator().readback_slots() {
+                        if let Some(&addr) = sym.data.get(&sym_key(&slot.slot, inst_n)) {
+                            readback.push(ReadbackPoint {
+                                label: slot.label.to_string(),
+                                cell_id: cell.id,
+                                cell_type: cell.cell_type.clone(),
+                                pin: 0,
+                                addr,
+                                kind: slot.kind,
+                                capture: None,
                             });
                         }
                     }
@@ -2129,6 +2239,20 @@ fn compile_ic_with(ic: &Ic, elide_nops: bool) -> Result<(CompiledProgram, usize)
     let hazards = crate::hazard::check(&program[..lines.len()]);
     if !hazards.is_empty() {
         return Err(hazard_error(ic, &cell_cost, &hazards));
+    }
+    // Resolve every readback point's Data Capture setting now that NOP elision and assembly have
+    // fixed the program steps (cells stay contiguous, in `ic.cells` order).
+    let mut cell_ranges: HashMap<u32, (usize, usize)> = HashMap::new();
+    let mut pc0 = 0usize;
+    for (cell, cost) in ic.cells.iter().zip(&cell_cost) {
+        let n = cost.instructions as usize;
+        cell_ranges.insert(cell.id, (pc0, pc0 + n));
+        pc0 += n;
+    }
+    for rb in &mut readback {
+        if let Some(&(start, end)) = cell_ranges.get(&rb.cell_id) {
+            rb.capture = capture_for_store(&program[..lines.len()], start, end, rb.addr);
+        }
     }
     Ok((
         CompiledProgram {
@@ -3132,10 +3256,61 @@ mod tests {
         for p in pts {
             assert!(p.addr < 1024, "readback addr in param-RAM range");
             assert_eq!(p.cell_id, lim);
+            assert!(p.capture.is_some(), "limiter tap has a Data Capture setting");
         }
         assert_ne!(pts[0].addr, pts[1].addr);
         // And the batch-address helper matches.
         assert_eq!(c.readback_addrs(), vec![pts[0].addr, pts[1].addr]);
+    }
+
+    /// A ReadBackAlg tap gets a Data Capture setting for the step of the MAC that produced the
+    /// stored value (`MAC_out`, RS=2): `(pc << 2) | 2`, with the chip's `+4` PC offset applied. On
+    /// DC 0.5 -> ReadBackAlg the MAC is at program step 3 (store at step 4), so the chip latches
+    /// at PC 7 and the capture word is `(7 << 2) | 2 = 0x001E`; eliding NOPs keeps it aligned with
+    /// the final program steps.
+    #[test]
+    fn readback_points_carry_data_capture_words() {
+        let build = || {
+            let mut ic = Ic::new();
+            let dc = ic.add("DCInpAlg", vec![0.5]);
+            let rb = ic.add("ReadBackAlg", vec![]);
+            ic.connect(PinRef { cell: dc, pin: 1 }, PinRef { cell: rb, pin: 1 });
+            ic
+        };
+        let ic = build();
+        let c = compile_ic(&ic).unwrap();
+        let pts = c.readback_points();
+        assert_eq!(pts.len(), 1);
+        let cap = pts[0].capture.expect("the ReadBackAlg tap has a capture setting");
+        let producer = 3usize;
+        let hw_pc = producer as u16 + DATA_CAPTURE_PC_OFFSET;
+        assert_eq!(hw_pc, 7);
+        assert_eq!((cap.pc, cap.rs), (hw_pc, capture_rs::MAC_OUT));
+        assert_eq!(cap.word(), (hw_pc << 2) | u16::from(capture_rs::MAC_OUT));
+        assert_eq!(cap.word(), 0x001E);
+        assert_eq!(pts[0].capture_word(), Some(0x001E));
+        let w = crate::word::Word::decode(c.program[producer]);
+        assert_eq!(w.reg_dest, crate::word::reg_dest::ACCUM0);
+        let s = crate::word::Word::decode(c.program[producer + 1]);
+        assert_eq!((s.reg_dest, s.data_addr), (crate::word::reg_dest::DATA, pts[0].addr));
+
+        let (ce, _) = compile_ic_elide_nops(&ic).unwrap();
+        let pe = &ce.readback_points()[0];
+        let cape = pe.capture.expect("capture still found after NOP elision");
+        let prod_e = (cape.pc - DATA_CAPTURE_PC_OFFSET) as usize;
+        let we = crate::word::Word::decode(ce.program[prod_e]);
+        assert_eq!(we.reg_dest, crate::word::reg_dest::ACCUM0);
+        let se = crate::word::Word::decode(ce.program[prod_e + 1]);
+        assert_eq!((se.reg_dest, se.data_addr), (crate::word::reg_dest::DATA, pe.addr));
+    }
+
+    /// The 3 bytes a Data Capture register returns are a signed 5.19 value (the 5.23 sample with
+    /// its 4 LSBs dropped).
+    #[test]
+    fn data_capture_bytes_decode_as_signed_5_19() {
+        assert_eq!(decode_capture_5_19([0x04, 0x00, 0x00]), 0.5);
+        assert_eq!(decode_capture_5_19([0xFC, 0x00, 0x00]), -0.5);
+        assert_eq!(decode_capture_5_19([0x00, 0x00, 0x00]), 0.0);
     }
 
     /// A cell marked `tap` reads back its first output as a 28.0 index (the address of the slot it
@@ -3152,6 +3327,7 @@ mod tests {
         assert_eq!(pts.len(), 1);
         assert_eq!((pts[0].cell_id, pts[0].pin, pts[0].kind), (dc, 1, ReadbackKind::Index));
         assert!(pts[0].addr < 1024);
+        assert!(pts[0].capture.is_some(), "tapped cell has a Data Capture setting");
         // The DAC route reads that same slot.
         let dis =
             c.program.iter().take(4).map(|&w| crate::asm::disassemble_word(w)).collect::<Vec<_>>().join("\n");

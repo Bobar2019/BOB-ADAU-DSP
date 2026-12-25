@@ -198,6 +198,13 @@ pub trait Device: Send {
     }
     /// Read one param-RAM word per address (meters / readback).
     fn read_words(&self, addrs: &[u16]) -> Result<Vec<[u8; 4]>, DeviceError>;
+    /// Read one live value through the ADAU1701 Data Capture register 0 (`0x081A`): write
+    /// `capture_word` (`(pc << 2) | rs`), wait one audio frame, read 3 bytes and decode as signed
+    /// 5.19. `Err(Invalid)` on connections that don't drive a real chip's capture registers (the
+    /// simulator serves data RAM through [`Device::read_words`] instead).
+    fn read_capture(&self, _capture_word: u16) -> Result<f32, DeviceError> {
+        Err(DeviceError::Invalid("this connection cannot read Data Capture registers".into()))
+    }
     /// Read back the first `count` program-RAM words.
     fn read_program_words(&self, count: usize) -> Result<Vec<[u8; 5]>, DeviceError>;
     /// Read back the first `count` param-RAM words.
@@ -235,6 +242,9 @@ impl Device for Usbi {
     }
     fn read_words(&self, addrs: &[u16]) -> Result<Vec<[u8; 4]>, DeviceError> {
         Ok(Usbi::read_words(self, addrs)?)
+    }
+    fn read_capture(&self, capture_word: u16) -> Result<f32, DeviceError> {
+        Ok(Usbi::read_capture(self, capture_word)?)
     }
     fn read_program_words(&self, count: usize) -> Result<Vec<[u8; 5]>, DeviceError> {
         Ok(Usbi::read_program_words(self, count)?)
@@ -291,6 +301,9 @@ impl Device for SigmaTcp {
     }
     fn read_words(&self, addrs: &[u16]) -> Result<Vec<[u8; 4]>, DeviceError> {
         Ok(SigmaTcp::read_words(self, addrs)?)
+    }
+    fn read_capture(&self, capture_word: u16) -> Result<f32, DeviceError> {
+        Ok(SigmaTcp::read_capture(self, capture_word)?)
     }
     fn read_program_words(&self, count: usize) -> Result<Vec<[u8; 5]>, DeviceError> {
         Ok(SigmaTcp::read_program_words(self, count)?)

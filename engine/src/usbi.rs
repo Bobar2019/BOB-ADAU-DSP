@@ -24,8 +24,9 @@
 //!     `0x0100` (constant), data phase = `[reg_hi, reg_lo, data…]` (the address is NOT in the data).
 //!     The DSP control port is `0x34`; the boot EEPROM is `0x50` (= `0xA0 >> 1`).
 //!   * After EVERY write, a `0xB5` single-byte ack read (`wValue` = address, `wIndex` = 0, 1 byte).
-//!   * EEPROM writes use a 2-byte big-endian internal address, 64-byte pages, and ≤62 data bytes per
-//!     transfer (64-byte data phase − 2 address bytes) — a full page is written as 62 + 2.
+//!   * EEPROM writes use a 2-byte big-endian internal address, page-aligned chunks (16-byte pages
+//!     by default, safe for every 24Cxx; the captured board had 64-byte pages), and at most 62 data
+//!     bytes per transfer (64-byte data phase − 2 address bytes), so a 64-byte page goes as 62 + 2.
 //!
 //! The on-wire byte layout lives in ONE place, [`build_write_payload`]/[`build_eeprom_payload`].
 //! [`UsbiConfig::include_i2c_addr`] (default `false`, matching the capture) can prepend the address
@@ -40,7 +41,7 @@
 //!
 //! USB calls cannot be exercised in CI here; the byte-layout helpers are unit-tested instead.
 
-use crate::compile::CompiledProgram;
+use crate::compile::{decode_capture_5_19, CompiledProgram, CAPTURE0_ADDR, CAPTURE_SETTLE};
 use crate::device::Transfer;
 use crate::download;
 use nusb::MaybeFuture; // brings `.wait()` (blocking) into scope for nusb's MaybeFuture returns
@@ -68,7 +69,8 @@ pub struct UsbiConfig {
     /// With 1, bits 8..10 of the address select the 256-byte block through the I2C address's low
     /// bits (24C04..24C16). [`Self::with_eeprom_size`] sets it from the capacity.
     pub eeprom_addr_bytes: u8,
-    /// EEPROM page size in bytes for chunked writes (24LCxx: 16 to 128). Default 64.
+    /// EEPROM page size in bytes for chunked writes (24LCxx: 16 to 128). Default 16, safe for
+    /// every part; a bigger page is only faster and must match the chip.
     pub eeprom_page_size: usize,
     /// Delay after each EEPROM page write to allow the internal write cycle to finish (24LCxx
     /// tWR ≈ 5 ms). Default 6 ms.
@@ -98,7 +100,7 @@ impl Default for UsbiConfig {
             // (Set true only if a USB capture of your unit shows a leading device-address byte.)
             include_i2c_addr: false,
             eeprom_addr_bytes: 2,
-            eeprom_page_size: 64,
+            eeprom_page_size: 16,
             eeprom_write_delay: Duration::from_millis(6),
             timeout: Duration::from_secs(1),
             eeprom_size: DEFAULT_EEPROM_SIZE,
@@ -654,6 +656,26 @@ impl Usbi {
         Ok(out)
     }
 
+    /// Read one live value through the ADAU1701 **Data Capture** register 0 (`0x081A`): write
+    /// `capture_word` (`(pc << 2) | rs`, 2 bytes big-endian) to select the program step and core
+    /// register to latch, let the chip latch a sample ([`CAPTURE_SETTLE`]), then read the 3 bytes
+    /// back and decode them as signed 5.19. See docs/internals/LIVE-READBACK-PLAN.md.
+    ///
+    /// Shares the caller's device lock with SafeLoad and Download (the editor's `with_device`), so
+    /// a capture never interleaves with a write on the bus.
+    pub fn read_capture(&self, capture_word: u16) -> Result<f32, UsbiError> {
+        self.write_register(CAPTURE0_ADDR, &capture_word.to_be_bytes())?;
+        std::thread::sleep(CAPTURE_SETTLE);
+        let got = self.read_register(CAPTURE0_ADDR, 3)?;
+        let bytes: [u8; 3] = got.as_slice().try_into().map_err(|_| {
+            UsbiError::Usb(format!(
+                "short data-capture read at {CAPTURE0_ADDR:#06x}: expected 3 bytes, got {}",
+                got.len()
+            ))
+        })?;
+        Ok(decode_capture_5_19(bytes))
+    }
+
     /// **Read back program RAM** — `count` consecutive 40-bit words (5 big-endian bytes each) from
     /// `PROGRAM_RAM` (0x0400). Used to identify what the DSP is actually running so the editor can
     /// tell whether the current graph is already loaded (→ Live without a re-download). Reads in
@@ -830,7 +852,7 @@ impl Usbi {
     /// **Write the self-boot EEPROM** (7-bit I2C addr `i2c_addr_eeprom`, default `0x50`).
     ///
     /// Writes [`CompiledProgram::eeprom_image`] (SigmaStudio's self-boot layout) to the EEPROM's OWN
-    /// memory, page-aligned (`eeprom_page_size`, 64 by default), ≤62 data bytes per transfer, with a
+    /// memory, page-aligned (`eeprom_page_size`, 16 by default), ≤62 data bytes per transfer, with a
     /// write delay between pages. The EEPROM internal address is `eeprom_addr_bytes` wide (default 2,
     /// big-endian; with 1, the block goes in the I2C address) and
     /// precedes the data in each write — the same `0xB2` transport as the DSP, but `wValue` = the
@@ -1126,6 +1148,64 @@ mod tests {
         assert_eq!(got, want);
     }
 
+    /// Answers the Data Capture read (`0xB4` at `0x081A`) with `bytes`, acks everything else.
+    struct CaptureRecorder {
+        log: std::sync::Arc<std::sync::Mutex<Vec<Request>>>,
+        bytes: [u8; 3],
+    }
+
+    impl Ep0 for CaptureRecorder {
+        fn control_out(
+            &self,
+            req: u8,
+            value: u16,
+            index: u16,
+            data: &[u8],
+            _: Duration,
+        ) -> Result<(), UsbiError> {
+            self.log.lock().unwrap().push((0x40, req, value, index, data.to_vec()));
+            Ok(())
+        }
+        fn control_in(
+            &self,
+            req: u8,
+            value: u16,
+            index: u16,
+            len: u16,
+            _: Duration,
+        ) -> Result<Vec<u8>, UsbiError> {
+            self.log.lock().unwrap().push((0xC0, req, value, index, vec![len as u8]));
+            if req == REQ_READ_RESPONSE {
+                Ok(self.bytes[..len as usize].to_vec())
+            } else {
+                Ok(vec![1; len as usize]) // I2C ACK
+            }
+        }
+    }
+
+    /// One capture reads by writing the 2-byte word to `0x081A` then reading 3 bytes from it, and
+    /// decodes the 5.19 reply.
+    #[test]
+    fn capture_read_writes_the_word_then_reads_three_bytes() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let u = Usbi {
+            ep0: Box::new(CaptureRecorder { log: log.clone(), bytes: [0x04, 0x00, 0x00] }),
+            backend: Backend::Nusb,
+            cfg: UsbiConfig::default(),
+        };
+        assert_eq!(u.read_capture(0x000E).unwrap(), 0.5);
+        let got = log.lock().unwrap().clone();
+        let want = vec![
+            (0x40, 0xB2, 0x34, 0x0100, vec![0x08, 0x1A, 0x00, 0x0E]), // write capture word
+            (0xC0, 0xB5, 0x34, 0, vec![1]),                           // its ack
+            (0x40, 0xB3, 0x34, 0x0100, vec![0x08, 0x1A]),             // select 0x081A
+            (0xC0, 0xB5, 0x34, 0, vec![1]),
+            (0xC0, 0xB4, 0x34, 0, vec![3]), // read 3 bytes (5.19)
+            (0xC0, 0xB6, 0x34, 0, vec![1]),
+        ];
+        assert_eq!(got, want);
+    }
+
     /// A USBi with nothing on its I2C bus: every transfer goes through, the `0xB5`/`0xB6` status
     /// says 3 (measured), and `0xB4` would time out (here: an error).
     struct NoTarget;
@@ -1218,14 +1298,16 @@ mod tests {
     #[test]
     fn eeprom_writes_follow_the_chip_size() {
         let image: Vec<u8> = (0..1700u32).map(|i| (i * 7 + i / 256) as u8).collect();
-        for (size, addr_bytes, page) in [(2048, 1, 16), (4096, 2, 32), (8192, 2, 64), (32768, 2, 64)] {
+        for (size, addr_bytes, page) in
+            [(2048, 1, 16), (4096, 2, 32), (8192, 2, 32), (8192, 2, 64), (32768, 2, 64)]
+        {
             let chip = Eeprom24::new(size, addr_bytes, page);
             let mem = chip.mem.clone();
             let cfg = UsbiConfig { eeprom_write_delay: Duration::ZERO, ..UsbiConfig::default() }
                 .with_eeprom_size(size);
             let u = Usbi { ep0: Box::new(chip), backend: Backend::Nusb, cfg };
-            assert!(u.write_eeprom_image(&image, &Transfer::none()).unwrap(), "{size}: verified");
-            assert_eq!(mem.lock().unwrap()[..image.len()], image[..], "{size}");
+            assert!(u.write_eeprom_image(&image, &Transfer::none()).unwrap(), "{size}/{page}: verified");
+            assert_eq!(mem.lock().unwrap()[..image.len()], image[..], "{size}/{page}");
         }
         // The 24C64 framing on a 24C16 writes its low address byte as data: the read-back catches it.
         let cfg =
@@ -1235,6 +1317,13 @@ mod tests {
             u.write_eeprom_image(&image, &Transfer::none()),
             Err(UsbiError::EepromMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn default_eeprom_setup_is_the_8kb_safe_one() {
+        let c = UsbiConfig::default();
+        assert_eq!((c.eeprom_size, c.eeprom_addr_bytes, c.eeprom_page_size), (8192, 2, 16));
+        assert_eq!(c.clone().with_eeprom_size(c.eeprom_size), c);
     }
 
     #[test]

@@ -134,27 +134,26 @@ Verification:
   toggle off, a direct write.
 - **Not yet run on a real ADAU1701.** If live edits misbehave, turn the toggle off (direct writes).
 
-## Live readback / meters (not available yet)
+## Live readback / meters
 
-Live meters (level / ratio bars on output pins, the limiter's ratio and active flag) are built but
-have no toggle in this release: they can't read a real board yet. Findings and plan:
-[internals/LIVE-READBACK-PLAN.md](internals/LIVE-READBACK-PLAN.md).
+Live meters (level / ratio bars on output pins, the limiter's ratio and active flag, a
+`Native.LevelMeter`'s VU bar) read a real board through the ADAU1701's **data-capture register**
+(`0x081A`), as SigmaStudio uses; the simulator keeps serving data RAM directly. Findings and
+remaining ideas: [internals/LIVE-READBACK-PLAN.md](internals/LIVE-READBACK-PLAN.md).
 
-### Why it doesn't work on the 1701
+### Hardware path: Data Capture `0x081A`
 
-Each readback point is a cell's **data** slot address, but the meter reads **parameter RAM**
-(`0x0000..0x03FF`) at that address (`0xB3`/`0xB4` read).
-
-- **Not readable**: the datasheet lists only parameter RAM (`0x0000..0x03FF`) and program RAM
-  (`0x0400..0x07FF`) as readable; data RAM (2k words) isn't on the control port.
-- **Not stable**: data RAM is circular (its base moves every sample).
-- **Result on a board**: each meter shows the **coefficient** with the same number.
-- **Simulator hides it**: `SimDevice::read_words` serves data RAM (`Sim::read_data`).
-
-The fix is the chip's two **data-capture registers** (`0x081A`, `0x081B`), as SigmaStudio uses: the
-host selects a program step and core register, the DSP latches it every sample, the host reads it
-(5.19). SigmaStudio's readback cells mark the instruction with `#write_trap_file`. Planned, not
-implemented.
+- Each `ReadbackPoint` carries the Data Capture word of the instruction producing its stored value
+  (`capture_word() = (pc << 2) | rs`, RS=2 `MAC_out`). `Usbi::read_capture` / `SigmaTcp::read_capture`
+  write the 2 bytes big-endian to `0x081A`, wait one audio frame (`CAPTURE_SETTLE`, 100 µs), read 3
+  bytes back and decode signed 5.19 (`compile::decode_capture_5_19`).
+- Meters poll every capturable point at ~25 Hz (`METER_INTERVAL` = 40 ms), under the same
+  `with_device` lock as Live/SafeLoad and Download, and turn on after a Download when the program has
+  a capturable point.
+- Why data RAM itself can't be read: the datasheet lists only parameter RAM (`0x0000..0x03FF`) and
+  program RAM (`0x0400..0x07FF`) as readable; data RAM (2k words) isn't on the control port, and it
+  is circular (its base moves every sample). `SimDevice::read_words` serves data RAM
+  (`Sim::read_data`), which is why Simulation always worked.
 
 ### Readback points (engine)
 
@@ -184,9 +183,10 @@ RMS / Peak) keep values in named slots and aren't placeable yet, so they produce
 
 ## Self-boot image layout (same as SigmaStudio)
 
-`CompiledProgram::eeprom_image` / `download::eeprom_image` reproduce a reference board's EEPROM image
-written by SigmaStudio (`testdata/e2prom.bin` in the adau-editor-re repo) **byte for byte**
-(`engine/tests/eeprom_image.rs`). Offsets are that image's:
+`CompiledProgram::eeprom_image` / `download::eeprom_image` follow a reference board's EEPROM image
+written by SigmaStudio (`testdata/e2prom.bin` in the adau-editor-re repo; the trimmed layout —
+program stopped at `program_len()` — is reproduced **byte for byte**, `engine/tests/eeprom_image.rs`).
+Offsets are that image's:
 
 | Offset | Message | Meaning |
 |---|---|---|
@@ -194,7 +194,7 @@ written by SigmaStudio (`testdata/e2prom.bin` in the adau-editor-re repo) **byte
 | `0x0008` | 18 × `0x03` | no-ops: pad so the next block's data starts on a 32-byte page |
 | `0x001A` | write `0x0800`, 32 bytes | interface registers 0–7 (zero unless set in the Hardware panel) |
 | `0x0040` | write `0x0000`, `coeff_used` words | parameter RAM |
-| `0x0212` | write `0x0400`, `program_len()` words | program RAM, **trimmed** to the used words (266 in the reference image) |
+| `0x0212` | write `0x0400`, `program_len()` words | program RAM, **trimmed** to the used words in SigmaStudio's image (266 in the reference image); our image writes all 1024 words (next bullet) |
 | `0x074A` | 12 writes `0x081C..0x0827`, then `0x081C` | control registers one by one, then core run |
 | `0x07B2` | `0x06` | end, wait for write-back |
 
@@ -205,8 +205,14 @@ written by SigmaStudio (`testdata/e2prom.bin` in the adau-editor-re repo) **byte
 - **`program_len()`**: the instructions the cells emitted (at least up to the last non-NOP word).
 - **`download::decode_blocks`**: skips no-ops, stops at an end message; reads these images and full
   EEPROM dumps.
-- **Live download writes all 1024 program words**: no reset in between, so a shorter program must
-  overwrite a longer one's tail. A self-boot starts from reset, which the trimmed image relies on.
+- **Our image writes all 1024 program words** (NOPs after `program_len()`), not the trimmed
+  program: the DSP's program RAM is not cleared by a power cycle and the core runs all 1024 words
+  every sample, so whatever the RAM still held past the program would execute after it. On an APM2
+  board a stale word there wrote the right DAC output back, and the volume potentiometer then
+  controlled only the left channel after a self-boot (it worked in the live download, which always
+  wrote 1024 words). The live download also writes 1024 words, for the same reason plus a previous
+  longer program in RAM. An image is therefore at least 5120 bytes + params + registers (about
+  5.3 KB for a small design): a 2 KB EEPROM is too small, 8 KB (24C64, the default) fits.
 - **"Emit registers"** (Hardware panel): affects the live download only; the EEPROM image always
   configures and starts the chip.
 
@@ -216,9 +222,10 @@ Write safety:
   Connection… ▸ Self-boot EEPROM ▸ Size**, saved as `device.eeprom_size`) is refused before anything
   is written.
 - **Page size and address width**: filled in from the size ([table](#configuration-usbiconfig)),
-  editable (`device.eeprom_page_size`, `device.eeprom_addr_bytes`). Too big a page corrupts the image;
-  smaller is only slower, so 16 bytes is safe for an unknown part. Over the network only the page size
-  applies.
+  editable (`device.eeprom_page_size`, `device.eeprom_addr_bytes`). The default is 16 bytes for
+  every 24Cxx from 2 KB up, small enough that a write never crosses a page on any part (24C64 chips
+  have 32- or 64-byte pages depending on the maker). Raising it to the datasheet's page size is only
+  faster; too big a page corrupts the image. Over the network only the page size applies.
 - **24C16** (1-byte addressing, block in the I2C address): checked against an emulated chip only, not
   yet on hardware.
 - **Verify**: the whole image is read back; a difference names the first differing offset; a
@@ -273,8 +280,9 @@ EEPROM write):
   address, `wIndex` = 0), the [I2C status](#the-protocol).
 - **DSP live download**: whole-word auto-increment bursts (param 4-byte words `<0x0400`, program
   5-byte words `0x0400..0x0800`); `boot_image()`'s `(addr, data)` blocks replayed in order.
-- **EEPROM write**: 2-byte big-endian internal address, **64-byte pages**, ≤ 62 data bytes per
-  transfer (a full page goes as **62 + 2**), short delay between pages.
+- **EEPROM write**: 2-byte big-endian internal address, **16-byte pages by default** (one page per
+  write; the captured board had 64-byte pages), ≤ 62 data bytes per transfer (a 64-byte page goes
+  as **62 + 2**), short delay between pages.
 
 Encoded in `UsbiConfig`'s defaults and the payload builders `build_write_payload` /
 `build_eeprom_payload`. `include_i2c_addr` prepends the address in-band for a Kezii-style SPI clone.
@@ -288,7 +296,7 @@ Encoded in `UsbiConfig`'s defaults and the payload builders `build_write_payload
 | `i2c_addr_eeprom` | `0x50` | self-boot EEPROM 7-bit I2C address (`0xA0 >> 1`, the usual 24LCxx) |
 | `include_i2c_addr` | `false` | prepend the address byte to the data phase (Kezii SPI clones); the USBi uses `wValue` (per capture) |
 | `eeprom_addr_bytes` | `2` | EEPROM internal-address width (24LC16 = 1, the block going in the I2C address; 24LC32/64/128/256 = 2) |
-| `eeprom_page_size` | `64` | EEPROM page size for chunked writes (62 data + 2 addr per transfer) |
+| `eeprom_page_size` | `16` | EEPROM page size for chunked writes (one page per write; 16 is safe for any 24Cxx) |
 | `eeprom_write_delay` | `6 ms` | delay after each EEPROM page (24LCxx tWR ≈ 5 ms) |
 | `timeout` | `1 s` | control-transfer timeout |
 | `eeprom_size` | `8192` | EEPROM capacity in bytes (24C64); a larger image is refused |
@@ -299,10 +307,10 @@ from the capacity, as the editor does:
 | Capacity | Address bytes | Page size |
 |---|---|---|
 | 2 KB (24C16) | 1 | 16 |
-| 4 KB (24C32) | 2 | 32 |
-| 8 KB and up | 2 | 64 |
+| 4 KB (24C32) and up | 2 | 16 |
 
-Many 24C64 parts have 32-byte pages: set the page size to match.
+The 16-byte default is safe for every part (24C32 pages are 32, 24C64 32 or 64 depending on the
+maker, 24C128/256 64, 24C512 128): set a bigger page only to match the chip's datasheet, for speed.
 
 ## Linux setup (nusb, permissions)
 
@@ -491,7 +499,7 @@ What was verified, and against what:
   again instead of sending a diff.
 - **Meters / Analyze / Monitor**: reads (`0x0A`) of parameter / program RAM.
 - **Write EEPROM**: the self-boot image as writes to `CA = 0xA0`, `AA` = EEPROM byte address, never
-  crossing a 64-byte page; then a read-back of the whole image (≤ 256-byte reads).
+  crossing a page (16-byte default page); then a read-back of the whole image (≤ 256-byte reads).
 - **Errors**: after an I/O error, timeout or malformed reply the client drops and reconnects on the
   next request, so a late reply is never taken for the next read
   (`late_reply_does_not_desync_the_stream`).

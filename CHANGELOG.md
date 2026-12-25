@@ -9,6 +9,46 @@ the GitHub release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Export `PARAM.h`**: File ▸ Export now also writes a C header of the compiled design's block
+  parameter addresses, like SigmaStudio's `*_PARAM.h`: one `MOD_<BLOCK>` section per block with
+  `_COUNT`, and per coefficient `_ADDR` (parameter-RAM word address, decimal) and `_FIXPT` (default
+  5.23 word, hex); plus the control-port map (I2C `0x34`, parameter/program/register bases) and a
+  `param_5_23()` helper, for an external controller (an ESP32 tuning the DSP over I2C). The
+  addresses follow the design and the compiler mode (Optimised / Compatible)
+- **Hardware configuration ▸ Wondom APM2 pots**: one button sets the project's registers to the
+  APM2 board's pot wiring (the same preset new projects start from), keeping the emit-registers
+  switch
+- **Window size remembered**: resizing the main window is saved to `ui.txt` (`window.size=WxH`, in
+  whole logical points, once the size settles or on exit) and the window reopens at that size;
+  sizes below 480 × 320 are raised to that minimum and the window is kept within the display
+
+### Changed
+
+- **Default hardware configuration**: new projects, the examples and startup now begin from the
+  Wondom APM2 board's pot setup (`HardwareConfig::apm2()`): MP2/MP3/MP8/MP9 as Aux ADC
+  (`0x0820 = 0x44FF44`, `0x0821 = 0x00FF00`), DACs powered (`0x0822 = 0x0000`), control ADC
+  enabled (`0x0824 = 0x8000`). *Reset to baseline* still gives SigmaStudio's values. A
+  `hardware.txt` saved by an older version is ignored (`hardware.txt` gains a `version=2` line) so
+  the new default applies without any action
+- **Device ▸ Connection**: default self-boot EEPROM setup is now 8 KB, 16-byte pages, 2-byte
+  address; 16-byte pages are safe for every 24Cxx from 2 KB up (64-byte pages corrupted 24C64 parts
+  with 32-byte pages)
+- **Native.AuxAdc follows its pin**: the native Aux ADC block now claims its channel's MP pin like
+  the SigmaStudio Aux ADC input — the channel picker names the pin and its role, picking a channel
+  sets the pin to Aux ADC and enables the control ADC, and the block is flagged (and noted after a
+  compile) when the hardware configuration sets that pin otherwise
+
+### Fixed
+
+- **Write EEPROM**: the self-boot image now writes all 1024 program words (NOPs after the used
+  ones) like the live download. The DSP's program RAM is not cleared by a power cycle and the core
+  runs all 1024 words every sample, so the stale words a trimmed image left after the program ran
+  too: on an APM2 board the volume potentiometer then controlled only the left channel after a
+  self-boot while both worked in the live download. The image is about 5 KB even for a small design
+  (8 KB EEPROM is the default; a 2 KB one is too small)
+
 ## [0.1.0] - 2026-12-14
 
 First public release.

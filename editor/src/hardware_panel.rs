@@ -99,19 +99,34 @@ pub(crate) fn control_adc_filter_label(c: u32) -> &'static str {
     }
 }
 
-/// The user's default hardware config: `hardware.txt` if present, else SigmaStudio's baseline
-/// ([`HardwareConfig::default`]). File ▸ New, the examples and startup begin from it; opening a
-/// project never changes it (only **Set as default** does).
+/// `hardware.txt` format version, written as `version=2`. A file without it was saved by an older
+/// version, when the app's default was SigmaStudio's baseline rather than the Wondom APM2 board's
+/// pot setup; such a file is ignored so the new default applies without any user action.
+const HARDWARE_FILE_VERSION: u32 = 2;
+
+/// True if `hardware.txt` text carries the current format version (see [`HARDWARE_FILE_VERSION`]).
+fn is_current_hardware_file(text: &str) -> bool {
+    text.lines().filter_map(|l| l.trim().split_once('=')).any(|(k, v)| {
+        k.trim() == "version" && v.trim().parse::<u32>().is_ok_and(|v| v >= HARDWARE_FILE_VERSION)
+    })
+}
+
+/// The user's default hardware config: `hardware.txt` if present and current, else the app's
+/// default for the Wondom APM2 board ([`HardwareConfig::apm2`]: SigmaStudio's baseline with the
+/// four pot pins MP2/MP3/MP8/MP9 as Aux ADC, DACs powered, control ADC on). File ▸ New, the
+/// examples and startup begin from it; opening a project never changes it (only **Set as default**
+/// does).
 pub(crate) fn load_default_hardware() -> HardwareConfig {
     hardware_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
-        .map_or_else(HardwareConfig::default, |t| parse_hardware(&t))
+        .filter(|t| is_current_hardware_file(t))
+        .map_or_else(HardwareConfig::apm2, |t| parse_hardware(&t))
 }
 
-/// Parse `hardware.txt`: one `KEY=VALUE` per line — `reg.081C=001C` (hex), `emit_registers=0|1`
-/// — over the baseline. Unknown/malformed lines are ignored (graceful).
+/// Parse `hardware.txt`: one `KEY=VALUE` per line — `version`, `reg.081C=001C` (hex),
+/// `emit_registers=0|1` — over the APM2 default. Unknown/malformed lines are ignored (graceful).
 pub(crate) fn parse_hardware(text: &str) -> HardwareConfig {
-    let mut hw = HardwareConfig::default();
+    let mut hw = HardwareConfig::apm2();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -135,6 +150,7 @@ pub(crate) fn parse_hardware(text: &str) -> HardwareConfig {
 /// `hw` in `hardware.txt` form (see [`parse_hardware`]).
 pub(crate) fn hardware_text(hw: &HardwareConfig) -> String {
     let mut body = String::from("# adau-editor default ADAU1701 hardware config (see docs/HARDWARE.md)\n");
+    body += &format!("version={HARDWARE_FILE_VERSION}\n");
     body += &format!("emit_registers={}\n", if hw.emit_registers { 1 } else { 0 });
     // All modelled registers (extended 0x0800.. + the 0x081C..=0x0827 block) as raw hex; the
     // friendly controls are all derived from these, so this is a complete, lossless snapshot.
@@ -170,6 +186,16 @@ impl App {
         self.hardware_changed();
     }
 
+    /// **Wondom APM2 pots**: this document's configuration set to the board's pot wiring
+    /// ([`HardwareConfig::apm2`]), the same preset a new project starts from. The emit-registers
+    /// switch is a download setting, so it is kept as it was.
+    pub(crate) fn apply_apm2_pots(&mut self) {
+        let emit = self.hw.emit_registers;
+        self.hw = HardwareConfig::apm2();
+        self.hw.emit_registers = emit;
+        self.set_status("Wondom APM2 pots applied — Download (live) to apply.");
+    }
+
     /// After an edit of the document's hardware config: drop the device-loaded marker so the next
     /// download picks up the new registers, and recheck the pin notes.
     fn hardware_changed(&mut self) {
@@ -182,7 +208,8 @@ impl App {
         ui.heading("Hardware configuration");
         ui.label(egui::RichText::new(
             "ADAU1701 control registers included in every Download / Write EEPROM / Export. \
-             Defaults are the values captured from a working ADAU1701 board; the controls below \
+             The default is the Wondom APM2 board's setup (pots on MP2/MP3/MP8/MP9 as Aux ADC, \
+             DACs powered) on top of the values captured from a working board; the controls below \
              edit specific register bits (datasheet-mapped). See docs/HARDWARE.md.",
         ));
         ui.separator();
@@ -400,6 +427,19 @@ impl App {
         ui.separator();
         ui.label(egui::RichText::new("GPIO / Multipurpose pins MP0-MP11 (0x0820/0x0821)").strong());
         if ui
+            .button("Wondom APM2 pots")
+            .on_hover_text(
+                "The Wondom APM2 board's pot wiring, the same as the app's default: MP2, MP3, \
+                 MP8 and MP9 as Aux ADC inputs (the board's four pots), MP0/1/4/5 as serial \
+                 data ports and the other pins as GPIO inputs, DACs powered and the control \
+                 ADC enabled. Apply with Download (live).",
+            )
+            .clicked()
+        {
+            self.apply_apm2_pots();
+            dirty = true;
+        }
+        if ui
             .button("All GPIO-input pins to Aux ADC (+ enable)")
             .on_hover_text(
                 "Set every MP pin currently a GPIO input to Aux-ADC mode and enable the \
@@ -600,14 +640,17 @@ impl App {
             }
             if ui
                 .add_enabled(self.hw != default, egui::Button::new("Reset to default"))
-                .on_hover_text("Replace this project's configuration with your default.")
+                .on_hover_text(
+                    "Replace this project's configuration with your default \
+                     (the APM2 pot setup unless Set as default changed it).",
+                )
                 .clicked()
             {
                 reset_default = true;
             }
             if ui
                 .button("Reset to baseline")
-                .on_hover_text("SigmaStudio's default register values.")
+                .on_hover_text("SigmaStudio's default register values (not the APM2 pot setup).")
                 .clicked()
             {
                 self.hw = HardwareConfig::baseline();
@@ -689,9 +732,31 @@ mod tests {
         let (mut app, cfg) = test_app("new");
         app.hw = custom();
         app.perform(DocAction::New);
-        assert_eq!(app.hw, HardwareConfig::default(), "no hardware.txt: SigmaStudio's baseline");
+        assert_eq!(app.hw, HardwareConfig::apm2(), "no hardware.txt: the APM2 pot setup");
+        assert_eq!(app.hw.reg(0x0820), Some(0x44FF44));
+        assert_eq!(app.hw.reg(0x0821), Some(0x00FF00));
+        assert!(!app.hw.dac_power_down(1), "the right DAC is powered");
         assert!(!hardware_path().unwrap().exists());
         assert!(!app.is_dirty());
+        done(cfg);
+    }
+
+    /// A default saved before the APM2 setup existed (no `version=` line) is ignored: the app starts
+    /// from the APM2 setup, not from that old file.
+    #[test]
+    fn an_old_default_file_is_ignored_for_the_apm2_setup() {
+        let (app, cfg) = test_app("oldfile");
+        let path = hardware_path().unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "emit_registers=1\nreg.0820=44FFFF\nreg.0821=000000\nreg.0822=0004\n").unwrap();
+        assert_eq!(load_default_hardware(), HardwareConfig::apm2());
+        // Once Set as default writes a current file it is read again.
+        let mut hw = HardwareConfig::apm2();
+        hw.set_mp_pin(6, MpConfig { func: MpFunction::GpioOutput, invert: false });
+        std::fs::write(&path, hardware_text(&hw)).unwrap();
+        assert!(is_current_hardware_file(&hardware_text(&hw)));
+        assert_eq!(load_default_hardware(), hw);
+        drop(app);
         done(cfg);
     }
 
@@ -711,7 +776,7 @@ mod tests {
         assert_eq!(app.hw, custom());
 
         // Reset to default loads it back into the document, as one undo step.
-        app.hw = HardwareConfig::default();
+        app.hw = HardwareConfig::apm2();
         app.saved_sig = app.doc_sig();
         app.reset_history();
         app.reset_hardware_to_default();
@@ -719,7 +784,7 @@ mod tests {
         app.history.observe(app.to_doc().to_bytes(), true);
         assert!(app.is_dirty());
         app.undo();
-        assert_eq!(app.hw, HardwareConfig::default());
+        assert_eq!(app.hw, HardwareConfig::apm2());
         done(cfg);
     }
 
@@ -732,7 +797,7 @@ mod tests {
         let edited = app.hw.clone();
         app.history.observe(app.to_doc().to_bytes(), true);
         app.undo();
-        assert_eq!(app.hw, HardwareConfig::default());
+        assert_eq!(app.hw, HardwareConfig::apm2());
         app.redo();
         assert_eq!(app.hw, edited);
         assert!(!hardware_path().unwrap().exists(), "undo/redo never write hardware.txt");
@@ -743,5 +808,24 @@ mod tests {
     fn default_file_round_trips() {
         let hw = custom();
         assert_eq!(parse_hardware(&hardware_text(&hw)), hw);
+    }
+
+    /// The Wondom APM2 pots button puts the document on the board's pot wiring whatever was
+    /// there, keeping the emit-registers choice.
+    #[test]
+    fn the_apm2_pots_button_sets_the_board_wiring() {
+        let (mut app, cfg) = test_app("apm2btn");
+        app.hw = HardwareConfig::baseline();
+        app.hw.set_mp_pin(6, MpConfig { func: MpFunction::GpioOutput, invert: false });
+        app.apply_apm2_pots();
+        assert_eq!(app.hw, HardwareConfig::apm2());
+        assert!(app.status.contains("APM2"), "{}", app.status);
+        app.hw.emit_registers = false;
+        app.hw.set_mp_pin(3, MpConfig { func: MpFunction::GpioInput, invert: false });
+        app.apply_apm2_pots();
+        let mut want = HardwareConfig::apm2();
+        want.emit_registers = false;
+        assert_eq!(app.hw, want, "the emit-registers switch is kept");
+        done(cfg);
     }
 }

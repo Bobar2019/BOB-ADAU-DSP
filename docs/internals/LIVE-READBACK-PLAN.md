@@ -2,6 +2,11 @@
 
 Status: **plan only**, parked until a board is available to test on. Written 2026-11-29.
 
+Update 2026-12-25: capture words are resolved at compile time (`ReadbackPoint::capture_word`) and the
+editor reads them live over USBi/TCP through register `0x081A` (`read_capture`, signed 5.19). Still
+open: peak followers on audio wires, round-robin over both capture registers, modelling the capture
+registers in `sim.rs`/`SimDevice`.
+
 ## Finding: today's meters can't work on hardware
 
 The Meters feature (`compile::readback_out_pins`, `CompiledProgram::readback_points`,

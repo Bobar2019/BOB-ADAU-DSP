@@ -79,7 +79,7 @@ Only after §1–5 pass. Keep the backup at hand.
 
 | # | Action | Expect |
 |---|---|---|
-| 1 | **Device ▸ Connection**: EEPROM **Size** = your chip's, **Page size** and **Address** from its datasheet | (Record the part number and page size) |
+| 1 | **Device ▸ Connection**: EEPROM **Size** = your chip's; leave **Page size** at the 16-byte default (safe for every 24Cxx) and **Address** at 2 bytes unless it is a 24C16 (1 byte) | (Record the part number and page size) |
 | 2 | **Write EEPROM** (arm, confirm within 5 s) | Progress through write then read-back, "written and verified". "Written, unverified": note it (the programmer can't read back our way; read framing not capture-verified) |
 | 3 | Power-cycle with the USBi unplugged | Boots into the program, sounds like the live download. First real test of our self-boot image |
 | 4 | 24C16, size 2048: write a program > 2 KB; then one that fits but is > 256 bytes (spans several 24C16 blocks) | Too big: refused before writing. Fits: step 2 verifies, step 3 passes |

@@ -39,10 +39,13 @@ fn phase_aligned_checkbox(ui: &mut egui::Ui, x: &mut Crossover) {
         help += "\n\nWith Linkwitz-Riley 12 or 36 slopes, invert every other band.";
     }
     let mut on = x.phase_aligned && can;
-    let r = ui
-        .add_enabled(can, egui::Checkbox::new(&mut on, "Phase-aligned"))
-        .on_hover_text(help)
-        .on_disabled_hover_text("Needs Linkwitz-Riley slopes, the same on both sides of every corner.");
+    let r = ui.add_enabled(can, egui::Checkbox::new(&mut on, "Phase-aligned")).on_disabled_hover_text(
+        help::with_fr_enabled(
+            "Needs Linkwitz-Riley slopes, the same on both sides of every corner.",
+            help::fr_prop("Native.Crossover", "Phase-aligned (disabled)"),
+        ),
+    );
+    let r = help::hover_with_fr(r, Some(&help), help::fr_prop("Native.Crossover", "Phase-aligned"));
     if r.changed() {
         x.phase_aligned = on;
     }
@@ -129,18 +132,22 @@ impl App {
         ui.add_space(4.0);
 
         let caption = |ui: &mut egui::Ui, s: &str| {
-            ui.label(egui::RichText::new(s).small().weak());
+            let r = ui.label(egui::RichText::new(s).small().weak());
+            help::hover_ui(r, s);
         };
         // Links, one per split.
         ui.horizontal_wrapped(|ui| {
             caption(ui, "Link corners");
             for k in 0..nb - 1 {
                 let mut on = edited.splits[k].linked;
-                if ui
-                    .checkbox(&mut on, format!("{}–{}", names[k], names[k + 1]))
-                    .on_hover_text("One corner for both bands, so they meet.")
-                    .changed()
-                {
+                let cb = ui.checkbox(&mut on, format!("{}–{}", names[k], names[k + 1]));
+                let cb = help::hover_prop_en(
+                    cb,
+                    "Native.Crossover",
+                    "Link corners",
+                    Some("One corner for both bands, so they meet."),
+                );
+                if cb.changed() {
                     edited.splits[k].linked = on;
                     // The two edges meet again at the lower band's corner.
                     let f = edited.splits[k].low_pass.freq;
@@ -201,7 +208,8 @@ impl App {
                             .max_decimals(2)
                             .suffix(" dB"),
                     );
-                    ui.checkbox(&mut edited.bands[b].invert, "Invert");
+                    let cb = ui.checkbox(&mut edited.bands[b].invert, "Invert");
+                    help::hover_prop(cb, "Native.Crossover", "Invert");
                 }
             });
         }

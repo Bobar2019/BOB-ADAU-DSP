@@ -39,6 +39,7 @@ mod native;
 mod native_crossover;
 mod native_mixer;
 mod node;
+mod param_h;
 mod pins;
 mod popout;
 mod project;
@@ -117,8 +118,11 @@ fn run(
     open: Option<std::path::PathBuf>,
     started: Arc<std::sync::atomic::AtomicBool>,
 ) -> eframe::Result<()> {
-    let mut viewport =
-        egui::ViewportBuilder::default().with_inner_size([1200.0, 800.0]).with_app_id("bob-adau-dsp");
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size(load_window_size())
+        .with_min_inner_size(MIN_WINDOW_SIZE)
+        .with_clamp_size_to_monitor_size(true)
+        .with_app_id("bob-adau-dsp");
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(icon);
     }
@@ -140,7 +144,7 @@ fn run(
             if let Some(path) = open {
                 app.open_path(path);
             }
-            Ok(Box::new(Shell { app: Arc::new(Mutex::new(app)) }))
+            Ok(Box::new(Shell { app: Arc::new(Mutex::new(app)), window_size: WindowSizeSaver::new() }))
         }),
     )
 }
@@ -437,6 +441,9 @@ struct App {
     /// The readback-layout signature the poll thread was last given, so we only swap `meter_points`
     /// when the taps actually change (not on every coeff edit).
     meter_layout_sig: u64,
+    /// Peak-hold state of each LevelMeter block's VU bar, keyed by node id (see
+    /// [`canvas::PeakHold`]); the canvas updates it each frame the meter has a reading.
+    vu_peak: std::collections::HashMap<u32, canvas::PeakHold>,
 }
 
 impl App {
@@ -552,6 +559,7 @@ impl App {
             meter_kinds: std::collections::HashMap::new(),
             meter_job: None,
             meter_layout_sig: 0,
+            vu_peak: std::collections::HashMap::new(),
         };
         let mut app = app;
         app.saved_sig = app.doc_sig();
@@ -1063,16 +1071,69 @@ impl App {
 /// `popout.rs`: they are deferred viewports, drawn even while the main window isn't).
 struct Shell {
     app: SharedApp,
+    window_size: WindowSizeSaver,
 }
 
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.window_size.tick(ctx);
         popout::lock(&self.app).logic(ctx);
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let shared = self.app.clone();
         popout::lock(&shared).ui(root, &shared);
+    }
+
+    /// Write the main window's last size if it was resized a moment before closing.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.window_size.flush();
+    }
+}
+
+/// Remembers the main window's inner size for the next run (`ui.txt` `window.size=WxH`): written
+/// once the size has stayed put for a moment (a resize drag doesn't write on every frame), and on
+/// exit.
+struct WindowSizeSaver {
+    /// The size last loaded from or written to `ui.txt` (whole logical points).
+    saved: [f32; 2],
+    /// The size the window showed on the latest frame, with the egui time it first appeared.
+    seen: ([f32; 2], f64),
+}
+
+impl WindowSizeSaver {
+    fn new() -> Self {
+        let saved = load_window_size();
+        WindowSizeSaver { saved, seen: (saved, 0.0) }
+    }
+
+    /// Called every frame: a size that has settled is saved; a changing one schedules a wake-up so
+    /// the last size of a drag is seen too.
+    fn tick(&mut self, ctx: &egui::Context) {
+        const SETTLE: f64 = 0.7;
+        let Some(size) = ctx.input(|i| i.viewport().inner_rect.map(|r| [r.width(), r.height()])) else {
+            return;
+        };
+        let size = window_size_points(size);
+        let now = ctx.input(|i| i.time);
+        if size != self.seen.0 {
+            self.seen = (size, now);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE + 0.1));
+        } else if size != self.saved && now - self.seen.1 >= SETTLE {
+            self.save(size);
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.seen.0 != self.saved {
+            self.save(self.seen.0);
+        }
+    }
+
+    fn save(&mut self, size: [f32; 2]) {
+        if save_window_size(size).is_ok() {
+            self.saved = size;
+        }
     }
 }
 

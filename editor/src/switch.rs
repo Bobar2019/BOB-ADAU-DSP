@@ -726,50 +726,49 @@ impl App {
             .small(),
         );
         ui.add_space(4.0);
-        ui.strong("Cases");
+        let hdr = ui.strong("Cases");
+        help::hover_ui(hdr, "Cases");
         let n = d.cases.len();
         let (mut activate, mut open, mut swap, mut remove) = (None, None, None, None);
         for c in 0..n {
             ui.horizontal(|ui| {
                 let active = d.panel() && c == d.active() as usize;
-                let radio = ui
-                    .add_enabled(d.panel(), egui::RadioButton::new(active, ""))
-                    .on_hover_text(
-                        "Pass this case to the outputs (a parameter change: Live switches without reloading)",
-                    )
-                    .on_disabled_hover_text(if d.has_pin() {
-                        "The Case pin chooses the case"
-                    } else {
-                        "The GPIO pins choose the case"
-                    });
+                let radio = ui.add_enabled(d.panel(), egui::RadioButton::new(active, ""));
+                let radio = help::hover_with_fr(
+                    radio,
+                    Some(
+                        "Pass this case to the outputs (a parameter change: Live switches without \
+                         reloading)",
+                    ),
+                    help::fr_ui("Pass this case"),
+                );
+                let radio = radio.on_disabled_hover_text(if d.has_pin() {
+                    help::with_fr_enabled("The Case pin chooses the case", help::fr_ui("Case pin chooses"))
+                } else {
+                    help::with_fr_enabled("The GPIO pins choose the case", help::fr_ui("GPIO chooses case"))
+                });
                 if radio.clicked() {
                     activate = Some(c);
                 }
                 // Buttons right-aligned first, the name field takes what's left (a fixed-width row:
                 // nothing here may push the panel wider).
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_enabled(n > MIN_CASES, egui::Button::new("×").small())
-                        .on_hover_text("Remove this case and everything in it")
+                    let rm = ui.add_enabled(n > MIN_CASES, egui::Button::new("×").small());
+                    if help::hover_ui_en(rm, "Remove case", Some("Remove this case and everything in it"))
                         .clicked()
                     {
                         remove = Some(c);
                     }
-                    if ui
-                        .add_enabled(c + 1 < n, egui::Button::new("⬇").small())
-                        .on_hover_text("Move down")
-                        .clicked()
-                    {
+                    let down = ui.add_enabled(c + 1 < n, egui::Button::new("⬇").small());
+                    if help::hover_ui_en(down, "Move down", Some("Move down")).clicked() {
                         swap = Some((c, c + 1));
                     }
-                    if ui
-                        .add_enabled(c > 0, egui::Button::new("⬆").small())
-                        .on_hover_text("Move up")
-                        .clicked()
-                    {
+                    let up = ui.add_enabled(c > 0, egui::Button::new("⬆").small());
+                    if help::hover_ui_en(up, "Move up", Some("Move up")).clicked() {
                         swap = Some((c - 1, c));
                     }
-                    if ui.small_button("Open").on_hover_text("Open this case").clicked() {
+                    let open_btn = ui.small_button("Open");
+                    if help::hover_ui_en(open_btn, "Open case", Some("Open this case")).clicked() {
                         open = Some(c);
                     }
                     let mut name = d.cases[c].clone();
@@ -784,11 +783,8 @@ impl App {
                 });
             });
         }
-        if ui
-            .add_enabled(n < MAX_CASES, egui::Button::new("+ Add case"))
-            .on_hover_text(format!("Up to {MAX_CASES} cases"))
-            .clicked()
-        {
+        let add_case = ui.add_enabled(n < MAX_CASES, egui::Button::new("+ Add case"));
+        if help::hover_ui_en(add_case, "Add case", Some(&format!("Up to {MAX_CASES} cases"))).clicked() {
             self.add_case(s);
         }
         if let Some(c) = activate {
@@ -820,15 +816,16 @@ impl App {
         self.hw_notes_ui(ui, s);
         let Some(d) = self.nodes[s].switch.clone() else { return };
         egui::Grid::new(("switch_modes", s)).num_columns(2).show(ui, |ui| {
-            ui.label("Transition");
+            let lbl = ui.label("Transition");
+            help::hover_ui(lbl, "Transition");
             let mut slewed = d.slewed;
             egui::ComboBox::from_id_salt(("switch_slew", s))
                 .selected_text(if slewed { "Slewed (clickless)" } else { "Instant" })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut slewed, true, "Slewed (clickless)")
-                        .on_hover_text("Crossfade between cases");
-                    ui.selectable_value(&mut slewed, false, "Instant")
-                        .on_hover_text("Switch on the next sample (may click on audio)");
+                    let r = ui.selectable_value(&mut slewed, true, "Slewed (clickless)");
+                    help::hover_ui_en(r, "Slewed (clickless)", Some("Crossfade between cases"));
+                    let r = ui.selectable_value(&mut slewed, false, "Instant");
+                    help::hover_ui_en(r, "Instant", Some("Switch on the next sample (may click on audio)"));
                 });
             if slewed != d.slewed {
                 if let Some(sd) = self.nodes[s].switch.as_mut() {
@@ -839,15 +836,17 @@ impl App {
             ui.end_row();
         });
         ui.add_space(4.0);
-        ui.strong("DSP budget");
+        let budget = ui.strong("DSP budget");
+        help::hover_ui(budget, "DSP budget");
         match self.switch_budget(s) {
             Some((cases, mux)) => {
                 let d = self.nodes[s].switch.clone().unwrap_or_else(SwitchDesign::new);
                 egui::Grid::new(("switch_budget", s)).num_columns(4).striped(true).show(ui, |ui| {
                     ui.label("");
-                    ui.label("Program");
-                    ui.label("Memory");
-                    ui.label("Parameters");
+                    for h in ["Program", "Memory", "Parameters"] {
+                        let l = ui.label(h);
+                        help::hover_ui(l, h);
+                    }
                     ui.end_row();
                     // Share of the DSP's program, memory and parameter space.
                     let sizes = [
@@ -856,24 +855,28 @@ impl App {
                         f64::from(sigma100::asm::PARAM_RAM_SIZE),
                     ];
                     let pct = |k: usize, v: u32| format!("{:.1}%", f64::from(v) * 100.0 / sizes[k]);
-                    let row = |ui: &mut egui::Ui, name: String, w: [u32; 3]| {
-                        ui.label(name);
+                    let row = |ui: &mut egui::Ui, name: String, w: [u32; 3], key: Option<&str>| {
+                        let l = ui.label(name);
+                        if let Some(key) = key {
+                            help::hover_ui(l, key);
+                        }
                         for (k, v) in w.into_iter().enumerate() {
                             ui.label(pct(k, v));
                         }
                         ui.end_row();
                     };
                     for (c, w) in cases.iter().enumerate() {
-                        row(ui, d.case_name(c), *w);
+                        row(ui, d.case_name(c), *w, None);
                     }
-                    row(ui, "Switching".into(), mux);
+                    row(ui, "Switching".into(), mux, Some("Switching"));
                     let total = cases.iter().chain(std::iter::once(&mux)).fold([0; 3], |mut t, w| {
                         for k in 0..3 {
                             t[k] += w[k];
                         }
                         t
                     });
-                    ui.strong("Total");
+                    let tl = ui.strong("Total");
+                    help::hover_ui(tl, "Total");
                     for (k, v) in total.into_iter().enumerate() {
                         ui.strong(pct(k, v));
                     }
@@ -892,7 +895,8 @@ impl App {
                 }
             }
             None => {
-                ui.weak("Compile to see what each case costs.");
+                let l = ui.weak("Compile to see what each case costs.");
+                help::hover_ui(l, "Compile costs");
             }
         }
         ui.separator();

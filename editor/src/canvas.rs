@@ -1,6 +1,7 @@
 //! The schematic canvas: drawing, pan/zoom, selection, wiring and deletion.
 
 use super::*;
+use sigma100::native::MeterMode;
 
 /// Maximum zoom-in factor (shared by the zoom clamp and text reference size).
 pub(crate) const ZOOM_MAX: f32 = 3.0;
@@ -22,6 +23,152 @@ pub(crate) fn short_pin(label: &str) -> String {
         return toks[1].to_string();
     }
     label.to_string()
+}
+
+/// Level in dBFS of a Native.LevelMeter readback word `val` (the linear level word).
+/// RMS mode stores the mean square of the signal (DC 0.5 → 0.25), so 10·log10; Peak mode stores
+/// |x|, so 20·log10.
+pub(crate) fn level_meter_db(val: f64, mode: MeterMode) -> f64 {
+    let v = val.max(1e-9);
+    match mode {
+        MeterMode::Rms => 10.0 * v.log10(),
+        MeterMode::Peak => 20.0 * v.log10(),
+    }
+}
+
+/// How long a LevelMeter's peak reading is held before it starts falling back toward the live
+/// reading (seconds).
+pub(crate) const PEAK_HOLD_SECS: f32 = 1.2;
+/// How fast the held peak falls back once its hold elapsed (dB per second).
+pub(crate) const PEAK_FALL_DB_PER_SEC: f32 = 24.0;
+
+/// Peak-hold state of one LevelMeter block: the highest recent dBFS reading `peak_db`, when it
+/// was set (`held_at`), and the timestamp of the last update (`last_tick`, for the fall rate).
+/// Instant-based, so the hold/fall don't depend on frame timing.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PeakHold {
+    pub(crate) peak_db: f32,
+    pub(crate) held_at: std::time::Instant,
+    pub(crate) last_tick: std::time::Instant,
+}
+
+impl PeakHold {
+    pub(crate) fn new(now: std::time::Instant, db: f32) -> Self {
+        PeakHold { peak_db: db, held_at: now, last_tick: now }
+    }
+
+    /// Advance with the live reading `current_db` at `now`. A reading at or above the held peak
+    /// takes over as the new peak and restarts the hold; otherwise, once [`PEAK_HOLD_SECS`] have
+    /// elapsed since the peak was set, the peak falls toward `current_db` at
+    /// [`PEAK_FALL_DB_PER_SEC`]. Returns true while the peak sits above the live reading (held or
+    /// still falling), i.e. the caller should keep repainting until it settles.
+    pub(crate) fn update(&mut self, current_db: f32, now: std::time::Instant) -> bool {
+        // A non-finite reading (no signal at all) is floor level, so a silence can't make the
+        // peak fall forever.
+        let current_db = if current_db.is_finite() { current_db } else { -120.0 };
+        let dt = now.saturating_duration_since(self.last_tick).as_secs_f32();
+        self.last_tick = now;
+        if current_db >= self.peak_db {
+            self.peak_db = current_db;
+            self.held_at = now;
+            return false;
+        }
+        let held = now.saturating_duration_since(self.held_at).as_secs_f32();
+        if held >= PEAK_HOLD_SECS {
+            self.peak_db = (self.peak_db - PEAK_FALL_DB_PER_SEC * dt).max(current_db);
+        }
+        self.peak_db > current_db
+    }
+}
+
+/// Colour of the peak-hold marker: red at clipping (≥ −0.5 dBFS), bright yellow/white below.
+pub(crate) fn peak_marker_colour(peak_db: f32) -> Color32 {
+    if peak_db >= -0.5 {
+        Color32::from_rgb(255, 70, 60)
+    } else {
+        Color32::from_rgb(255, 248, 190)
+    }
+}
+
+/// Draw the VU bar of a Native.LevelMeter inside `bar` (screen coords) for a level `db` in dBFS
+/// (`None` when no reading is available, shown as `none_label`): a −60..0 dBFS scale, green up to
+/// −12 dBFS, orange up to −6 dBFS, red above. `peak_db`, when a reading is on the −60..0 scale,
+/// marks the held peak with a crisp 2 px line (see [`peak_marker_colour`]).
+pub(crate) fn draw_vu_meter(
+    p: &egui::Painter,
+    bar: Rect,
+    db: Option<f64>,
+    peak_db: Option<f32>,
+    zoom: f32,
+    none_label: &str,
+) {
+    p.rect_filled(bar, 1.5 * zoom, Color32::from_gray(38));
+    let db = db.unwrap_or(f64::NEG_INFINITY);
+    let t = ((db + 60.0) / 60.0).clamp(0.0, 1.0) as f32;
+    let col = if db > -6.0 {
+        Color32::from_rgb(225, 70, 60)
+    } else if db > -12.0 {
+        Color32::from_rgb(235, 150, 50)
+    } else {
+        Color32::from_rgb(70, 180, 90)
+    };
+    let fill = Rect::from_min_size(bar.min, Vec2::new(bar.width() * t, bar.height()));
+    p.rect_filled(fill, 1.5 * zoom, col);
+    // The −12 and −6 dBFS colour thresholds.
+    for mark in [-12.0, -6.0] {
+        let x = bar.left() + bar.width() * ((mark + 60.0) / 60.0) as f32;
+        p.line_segment(
+            [Pos2::new(x, bar.top()), Pos2::new(x, bar.bottom())],
+            Stroke::new(1.0_f32, Color32::from_gray(90)),
+        );
+    }
+    // Peak-hold marker: a crisp 2 px vertical line at the held peak (off the scale below −60).
+    if let Some(pk) = peak_db.filter(|v| v.is_finite() && *v > -60.0) {
+        let x = bar.left() + bar.width() * ((pk + 60.0) / 60.0).clamp(0.0, 1.0);
+        p.line_segment(
+            [Pos2::new(x, bar.top()), Pos2::new(x, bar.bottom())],
+            Stroke::new(2.0_f32, peak_marker_colour(pk)),
+        );
+    }
+    p.rect(
+        bar,
+        1.5 * zoom,
+        Color32::TRANSPARENT,
+        Stroke::new(1.0_f32, Color32::from_gray(70)),
+        egui::StrokeKind::Inside,
+    );
+    let label = if db <= -60.0 { none_label.to_string() } else { format!("{db:.0} dB") };
+    draw_text(
+        p,
+        bar.right_center() + Vec2::new(-4.0 * zoom, 0.0),
+        egui::Align2::RIGHT_CENTER,
+        label,
+        8.0,
+        zoom,
+        Color32::from_gray(235),
+        true,
+    );
+}
+
+/// Size (world units at zoom 1) of a LevelMeter block's bottom-right resize grip.
+const VU_GRIP: f32 = 12.0;
+
+/// Screen rect of a LevelMeter block's bottom-right resize grip inside `srect`.
+fn vu_grip_rect(srect: Rect, z: f32) -> Rect {
+    Rect::from_min_size(srect.max - Vec2::splat(VU_GRIP * z), Vec2::splat(VU_GRIP * z))
+}
+
+/// Draw the LevelMeter block's resize grip: three short diagonal lines in the corner.
+fn draw_vu_grip(p: &egui::Painter, rect: Rect, hot: bool, z: f32) {
+    let col = if hot { Color32::from_rgb(210, 225, 245) } else { Color32::from_gray(140) };
+    let pad = 3.0 * z;
+    let span = (rect.width() - pad).max(0.0);
+    for k in [0.4_f32, 0.66, 0.92] {
+        let d = span * k;
+        let a = Pos2::new(rect.right() - pad - d, rect.bottom() - pad);
+        let b = Pos2::new(rect.right() - pad, rect.bottom() - pad - d);
+        p.line_segment([a, b], Stroke::new((1.4 * z).max(1.0), col));
+    }
 }
 
 /// Draw a compact live-readback meter at `tl` (top-left, screen coords), `w` px wide, for value `v`
@@ -376,11 +523,37 @@ impl App {
             let selected = self.sel_nodes.contains(&i);
             let resp =
                 ui.interact(srect, egui::Id::unique(("node", self.nodes[i].id)), Sense::click_and_drag());
+            // A LevelMeter block carries a resize grip in its bottom-right corner: it is created
+            // after the node's own interaction (egui hands the pointer to the later-registered
+            // widget) and `on_grip` keeps the node itself from moving / selecting under the press.
+            // Dragging the grip resizes the block (clamped); double-clicking it returns to the
+            // default size.
+            let grip_rect = self.nodes[i].is_level_meter().then(|| vu_grip_rect(srect, z));
+            let on_grip = grip_rect.zip(cursor).is_some_and(|(r, c)| r.contains(c));
+            let mut grip_hot = false;
+            if let Some(gr) = grip_rect {
+                let grip = ui.interact(
+                    gr,
+                    egui::Id::unique(("vu_resize", self.nodes[i].id)),
+                    Sense::click_and_drag(),
+                );
+                grip_hot = grip.hovered() || grip.dragged();
+                if grip_hot {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                }
+                if grip.dragged_by(egui::PointerButton::Primary) {
+                    let want = self.nodes[i].size() + grip.drag_delta() / z;
+                    self.nodes[i].size_override = Some(clamp_vu_meter_size(want));
+                }
+                if grip.double_clicked() {
+                    self.nodes[i].size_override = None;
+                }
+            }
             // Dragging MOVES the node but does NOT change the property selection — so the Properties
             // panel / pop-out only open on a clean click release, never mid-drag. A drag on a node
             // that's part of the selection moves the whole group; a drag on any other node moves just
             // that node, leaving the current selection (and shown properties) untouched.
-            if resp.dragged_by(egui::PointerButton::Primary) {
+            if !on_grip && resp.dragged_by(egui::PointerButton::Primary) {
                 let d = resp.drag_delta() / z;
                 if self.sel_nodes.contains(&i) {
                     group_delta = Some(d);
@@ -389,7 +562,7 @@ impl App {
                 }
             }
             // click release selects the node → opens its properties in the side panel
-            if resp.clicked() {
+            if !on_grip && resp.clicked() {
                 if additive {
                     toggle(&mut self.sel_nodes, i);
                 } else {
@@ -398,12 +571,14 @@ impl App {
                 }
             }
             // double-click opens a sub-diagram, or pops the node's properties out into a window
-            if resp.double_clicked() && matches!(self.nodes[i].kind, Kind::Group) {
-                enter = Some(i);
-            } else if resp.double_clicked() {
-                let id = self.nodes[i].id;
-                if !self.popups.contains(&id) {
-                    self.popups.push(id);
+            if !on_grip && resp.double_clicked() {
+                if matches!(self.nodes[i].kind, Kind::Group) {
+                    enter = Some(i);
+                } else {
+                    let id = self.nodes[i].id;
+                    if !self.popups.contains(&id) {
+                        self.popups.push(id);
+                    }
                 }
             }
 
@@ -652,6 +827,50 @@ impl App {
                     }
                 }
             }
+            // A level meter has no output pin: its VU bar sits inside the block, under the pin
+            // row, fed by its "level" readback word (pin 0) while Meters is on. The bar fills the
+            // room the block gives it, so it follows the resize grip.
+            if let Some(sigma100::native::NativeBlock::LevelMeter(m)) = &self.nodes[i].native {
+                let rows = self.nodes[i].ins.max(self.nodes[i].outs).max(1) as f32;
+                let top = srect.top() + (34.0 + 16.0 * rows + 6.0) * z;
+                let bottom = (srect.bottom() - 8.0 * z).max(top + 8.0 * z);
+                let bar = Rect::from_min_max(
+                    Pos2::new(srect.left() + 8.0 * z, top),
+                    Pos2::new((srect.right() - 8.0 * z).max(srect.left() + 40.0 * z), bottom),
+                );
+                let db = if self.meters {
+                    cell.and_then(|e| self.meter_vals.get(&(e, 0)).copied())
+                        .map(|v| level_meter_db(v, m.mode) as f32)
+                } else {
+                    None
+                };
+                // Peak hold: a louder reading takes over and restarts the 1.2 s hold; past the
+                // hold the peak falls back at ~24 dB/s toward the live reading. Keep repainting
+                // while it sits above the reading.
+                let peak = match db {
+                    Some(cur) => {
+                        let now = std::time::Instant::now();
+                        let h =
+                            self.vu_peak.entry(self.nodes[i].id).or_insert_with(|| PeakHold::new(now, cur));
+                        if h.update(cur, now) {
+                            ui.ctx().request_repaint();
+                        }
+                        Some(h.peak_db)
+                    }
+                    None => {
+                        self.vu_peak.remove(&self.nodes[i].id);
+                        None
+                    }
+                };
+                // A real ADAU1701's control port can't read data RAM, where the level word lives:
+                // a board is metered only through the Data Capture registers, so say so when Meters
+                // can't run on this connection / program at all (see `App::meters_readable`).
+                let none_label = if self.meters_readable() { "-∞ dB" } else { "sim only" };
+                draw_vu_meter(&painter, bar, db.map(f64::from), peak, z, none_label);
+                if let Some(gr) = grip_rect {
+                    draw_vu_grip(&painter, gr, grip_hot, z);
+                }
+            }
         }
 
         // move the whole selection when a selected node is dragged
@@ -820,5 +1039,56 @@ fn toggle(sel: &mut Vec<usize>, i: usize) {
             sel.remove(p);
         }
         None => sel.push(i),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The readback word's dBFS: RMS is a mean square (10·log10), Peak an amplitude (20·log10).
+    #[test]
+    fn level_meter_db_follows_its_mode() {
+        assert!((level_meter_db(0.25, MeterMode::Rms) + 6.0206).abs() < 1e-3, "mean square 0.25 is -6 dBFS");
+        assert!((level_meter_db(0.5, MeterMode::Peak) + 6.0206).abs() < 1e-3, "|x| 0.5 is -6 dBFS");
+        assert!(level_meter_db(1.0, MeterMode::Rms).abs() < 1e-9);
+        assert!(level_meter_db(1.0, MeterMode::Peak).abs() < 1e-9);
+        assert!((level_meter_db(0.5, MeterMode::Rms) + 3.0103).abs() < 1e-3);
+        assert!(level_meter_db(0.0, MeterMode::Rms) < -60.0);
+    }
+
+    /// Peak hold: a louder reading takes over and restarts the 1.2 s hold, then the peak falls at
+    /// 24 dB/s toward the live reading without dropping below it; clipping marks red.
+    #[test]
+    fn peak_hold_holds_then_falls() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let mut h = PeakHold::new(t0, -12.0);
+        // A louder reading takes over as the peak and restarts the hold.
+        let t1 = t0 + Duration::from_millis(100);
+        assert!(!h.update(-3.0, t1));
+        assert_eq!(h.peak_db, -3.0);
+        // Quieter input: the peak is held for 1.2 s (repaint asked while it's held)...
+        let t2 = t1 + Duration::from_millis(1_000);
+        assert!(h.update(-40.0, t2), "held peak asks for repaints");
+        assert_eq!(h.peak_db, -3.0);
+        // ...then falls at 24 dB/s toward the live reading: 0.3 s → 7.2 dB, 0.5 s → 12 dB.
+        let t3 = t2 + Duration::from_millis(300);
+        assert!(h.update(-40.0, t3));
+        assert!((h.peak_db - (-10.2)).abs() < 1e-3, "0.3 s of fall is 7.2 dB, got {}", h.peak_db);
+        let t4 = t3 + Duration::from_millis(500);
+        assert!(h.update(-40.0, t4));
+        assert!((h.peak_db - (-22.2)).abs() < 1e-3, "0.5 s more is 12 dB, got {}", h.peak_db);
+        // ...and never drops below the live reading.
+        let t5 = t4 + Duration::from_millis(1_000);
+        assert!(!h.update(-40.0, t5));
+        assert_eq!(h.peak_db, -40.0);
+        // A reading at the peak itself resets the hold and needs no repaint.
+        assert!(!h.update(-40.0, t5 + Duration::from_millis(10)));
+        // Marker colour: red at clipping (≥ -0.5 dBFS), bright yellow below.
+        let red = Color32::from_rgb(255, 70, 60);
+        assert_eq!(peak_marker_colour(-0.5), red);
+        assert_eq!(peak_marker_colour(0.0), red);
+        assert_ne!(peak_marker_colour(-0.6), red);
     }
 }

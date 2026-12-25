@@ -929,21 +929,7 @@ fn tool_item_rich(
 ) -> bool {
     let mut resp = ui.add(egui::Button::new(label).wrap().sense(Sense::click_and_drag()));
     if let Some(h) = hover {
-        let rect = resp.rect;
-        resp = resp.on_hover_ui(|ui| {
-            ui.set_max_width(ui.spacing().tooltip_width);
-            ui.add(egui::Label::new(h));
-            if let Some(fr) = fr {
-                ui.add(egui::Label::new(egui::RichText::new("---").color(ui.visuals().weak_text_color())));
-                let grey = if ui.visuals().dark_mode { 190 } else { 120 };
-                ui.add(egui::Label::new(egui::RichText::new(fr).color(Color32::from_gray(grey))));
-            }
-            let full = match fr {
-                Some(fr) => format!("{h}\n\n---\n\n{fr}"),
-                None => h.to_owned(),
-            };
-            help::remember_visible_tooltip(ui.ctx(), rect, &full);
-        });
+        resp = help::hover_with_fr(resp, Some(h), fr);
     }
     if resp.dragged() || resp.drag_started() {
         resp.dnd_set_drag_payload(spawn);

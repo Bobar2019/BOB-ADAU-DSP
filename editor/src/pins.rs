@@ -8,6 +8,7 @@
 use super::*;
 use crate::hardware_panel::mp_serial_signal;
 use sigma100::hardware::{MpConfig, MpFunction};
+use sigma100::native::NativeBlock;
 
 /// The MP pin carrying each auxiliary-ADC channel (ADAU1701 datasheet pin table: MP9/ADC0,
 /// MP2/ADC1, MP3/ADC2, MP8/ADC3). From the datasheet, not confirmed on hardware.
@@ -138,6 +139,10 @@ impl App {
             let ch = ch.min(3);
             Claim { node: i, pin: AUX_ADC_PINS[ch as usize], what: PinUse::Aux(ch) }
         };
+        // The native Aux ADC block reads its channel's MP pin, like the SigmaStudio Aux ADC input.
+        if let Some(NativeBlock::AuxAdc(a)) = &node.native {
+            return vec![aux(a.channel)];
+        }
         match &node.kind {
             Kind::Cell(n) if is_gpio_input(n) => vec![Claim { node: i, pin: first % 12, what: PinUse::Gpio }],
             Kind::Cell(n) if is_aux_adc_input(n) => vec![aux(first)],
@@ -677,6 +682,45 @@ mod tests {
         set(&mut app, 1.0);
         app.refresh_hw_notes();
         assert!(app.node_hw_notes(del).is_empty());
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// The native Aux ADC block claims its channel's MP pin, like the SigmaStudio Aux ADC input:
+    /// a channel pick sets the pin to Aux ADC (and enables the control ADC), a wrong setup is
+    /// noted.
+    #[test]
+    fn the_native_aux_adc_block_claims_its_pin() {
+        let (mut app, cfg) = test_app("native-aux");
+        app.hw = sigma100::hardware::HardwareConfig::baseline();
+        let g = add(&mut app, Kind::Cell(sigma100::native::aux_adc::CLASS.into()), 0.0);
+        app.nodes[g].native =
+            Some(sigma100::native::NativeBlock::AuxAdc(sigma100::native::AuxAdc::default()));
+        app.nodes[g].refresh_native();
+        app.refresh_hw_notes();
+        // Channel 0 is MP9, a GPIO input in the baseline.
+        let notes = app.node_hw_notes(g);
+        assert!(
+            notes.iter().any(|t| t.contains("MP9") && t.contains("aux ADC 0") && t.contains("GPIO input")),
+            "{notes:?}"
+        );
+        let changed = app.configure_pins_for(g);
+        assert_eq!(app.hw.mp_pin(9).unwrap().func, MpFunction::AuxAdc, "{changed:?}");
+        assert!(app.hw.control_adc_enabled());
+        app.refresh_hw_notes();
+        assert!(app.node_hw_notes(g).is_empty(), "{:?}", app.hw_notes);
+        // Picking channel 1 from the block's settings sets MP2 up too.
+        app.set_native_setting(g, 0, 1);
+        assert_eq!(app.hw.mp_pin(2).unwrap().func, MpFunction::AuxAdc, "{}", app.status);
+        app.refresh_hw_notes();
+        assert!(app.node_hw_notes(g).is_empty(), "{:?}", app.hw_notes);
+        // A hardware config that loses the pin is noted again.
+        app.hw.set_mp_pin(2, MpConfig { func: MpFunction::GpioInput, invert: false });
+        app.refresh_hw_notes();
+        assert!(
+            app.node_hw_notes(g).iter().any(|t| t.contains("MP2") && t.contains("GPIO input")),
+            "{:?}",
+            app.hw_notes
+        );
         let _ = std::fs::remove_dir_all(cfg);
     }
 

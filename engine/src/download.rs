@@ -142,22 +142,23 @@ pub fn decode_blocks_at(image: &[u8]) -> Result<Vec<(usize, BootBlock)>, String>
     Ok(out)
 }
 
-/// Lay out a complete **self-boot EEPROM image** exactly as SigmaStudio does (reproduces the 2.1
-/// reference board's `e2prom.bin` byte for byte):
+/// Lay out a complete **self-boot EEPROM image** in SigmaStudio's layout (reproduces the 2.1
+/// reference board's `e2prom.bin` byte for byte with a trimmed program):
 ///
 /// 1. core control `0x081C` = [`HardwareConfig::eeprom_core_stop`] (core stopped, `0x0058` by
 ///    default),
 /// 2. no-ops until the next write's data starts on a [`WRITEBACK_PAGE`] boundary,
 /// 3. the interface registers `0x0800..=0x0807` (32 bytes, zero by default),
 /// 4. parameter RAM from address 0 (`params`),
-/// 5. program RAM from address 0 (`program`, already trimmed to the used length by the caller),
+/// 5. program RAM from address 0 (`program`),
 /// 6. the control registers `0x081C..=0x0827` one by one, then `0x081C` = run (see
 ///    [`HardwareConfig::emit_config_and_run`]),
 /// 7. the end message `0x06` (end, wait for write-back).
 ///
-/// Unlike the live download, which writes all 1024 program words because the DSP may still hold a
-/// longer previous program, a self-boot starts from a reset chip, so the program stops at its last
-/// used word as in SigmaStudio.
+/// SigmaStudio trims the program to its last used word, and `e2prom.bin` holds that trimmed block;
+/// [`CompiledProgram::eeprom_image`](crate::compile::CompiledProgram::eeprom_image) passes all 1024
+/// words instead (NOPs after the used ones), because the program RAM is not cleared at power-on and
+/// the core runs all 1024 words every sample: stale words past the program would still execute.
 ///
 /// [`HardwareConfig::eeprom_core_stop`]: crate::hardware::HardwareConfig::eeprom_core_stop
 /// [`HardwareConfig::emit_config_and_run`]: crate::hardware::HardwareConfig::emit_config_and_run
@@ -196,14 +197,15 @@ pub fn check_eeprom_capacity(len: usize, capacity: usize) -> Result<(), String> 
 
 /// The internal-address width (bytes) and page size of the 24Cxx serial EEPROM holding `size`
 /// bytes. Up to 2 KB (24C01..24C16) the address is one byte, with the 256-byte block in the I2C
-/// address's low bits, and pages are 8 (≤ 256 bytes) or 16 bytes; a 24C32 takes a 2-byte address
-/// and 32-byte pages. From 8 KB up: a 2-byte address and the 64-byte pages SigmaStudio writes.
+/// address's low bits, and pages are 8 (≤ 256 bytes) or 16 bytes. Above 2 KB the address is two
+/// bytes and the page 16 bytes: small enough for every 24Cxx part (24C32 pages are 32, 24C64 32
+/// or 64 depending on the maker, 24C128/256 64, 24C512 128), so a write never wraps inside its
+/// page. A bigger page is only faster and must match the chip.
 pub fn eeprom_geometry(size: usize) -> (u8, usize) {
     match size {
         0..=256 => (1, 8),
         257..=2048 => (1, 16),
-        2049..=4096 => (2, 32),
-        _ => (2, 64),
+        _ => (2, 16),
     }
 }
 
@@ -351,5 +353,14 @@ mod tests {
         assert_eq!(chunks.iter().map(|c| c.1).sum::<usize>(), 200);
         assert_eq!(eeprom_write_chunks(70, 32, 1000), vec![(0, 32), (32, 32), (64, 6)]);
         assert!(eeprom_write_chunks(0, 32, 32).is_empty());
+    }
+
+    #[test]
+    fn eeprom_geometry_defaults_are_safe_for_any_part() {
+        assert_eq!(eeprom_geometry(256), (1, 8));
+        assert_eq!(eeprom_geometry(2048), (1, 16));
+        assert_eq!(eeprom_geometry(4096), (2, 16));
+        assert_eq!(eeprom_geometry(8192), (2, 16));
+        assert_eq!(eeprom_geometry(65536), (2, 16));
     }
 }

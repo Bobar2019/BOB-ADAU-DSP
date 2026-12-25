@@ -96,6 +96,13 @@ impl Node {
         }
         self.repeat = 0;
         match &self.native {
+            // A level meter taps its input: one audio input, no audio output (its level word is
+            // read back over the control port, not wired out of a pin).
+            Some(NativeBlock::LevelMeter(m)) => {
+                let (ins, outs) = nat::NativeGen::pins(m);
+                (self.ins, self.outs) = (ins.len(), outs.len());
+                self.params = nat::NativeGen::coeff_values(m);
+            }
             Some(b) => {
                 let (ins, outs) = b.generator().pins();
                 (self.ins, self.outs) = (ins.len(), outs.len());
@@ -143,6 +150,10 @@ impl App {
     /// are re-derived; channels keep their pin indices (inputs, then outputs, by channel), so only
     /// wires on removed pins go.
     pub(crate) fn set_native_setting(&mut self, i: usize, k: usize, value: u32) {
+        let aux_before = match self.nodes.get(i).and_then(|n| n.native.as_ref()) {
+            Some(NativeBlock::AuxAdc(a)) => Some(a.channel),
+            _ => None,
+        };
         // A crossover's outputs move with its way count: its wires follow them.
         if let Some(NativeBlock::Crossover(x)) = self.nodes.get(i).and_then(|n| n.native.as_ref()) {
             let mut x = x.clone();
@@ -167,6 +178,13 @@ impl App {
         let (ins, outs) = (self.nodes[i].ins, self.nodes[i].outs);
         self.wires.retain(|w| !((w.to.0 == i && w.to.1 >= ins) || (w.from.0 == i && w.from.1 >= outs)));
         self.sel_wires.clear();
+        // A new aux-ADC channel reads another MP pin: set that pin up (Aux ADC and control ADC)
+        // like the SigmaStudio Aux ADC input's channel picker does.
+        if aux_before.is_some_and(
+            |ch| matches!(self.nodes[i].native.as_ref(), Some(NativeBlock::AuxAdc(a)) if a.channel != ch),
+        ) {
+            self.configure_pins_for(i);
+        }
     }
 
     /// Set tunable control `k` of native node `i`: only parameter words change, so Live tuning
@@ -192,6 +210,46 @@ impl App {
     /// the block needs (a GPIO output stays silent otherwise).
     fn native_pin_hint(&self, ui: &mut egui::Ui, block: &NativeBlock) {
         use sigma100::hardware::MpFunction;
+        // The aux ADC reads its channel's pin: it must be Aux ADC with the control ADC enabled.
+        if let NativeBlock::AuxAdc(a) = block {
+            let ch = a.channel.min(3);
+            let pin = crate::pins::AUX_ADC_PINS[ch as usize];
+            let func = self.hw.mp_pin(pin as usize).map(|c| c.func);
+            let pin_ok = func == Some(MpFunction::AuxAdc);
+            let adc_ok = self.hw.control_adc_enabled();
+            if pin_ok && adc_ok {
+                ui.label(
+                    egui::RichText::new(format!("MP{pin} is Aux ADC input {ch} in the hardware settings."))
+                        .weak()
+                        .small(),
+                );
+            } else {
+                let mut problems = Vec::new();
+                if !pin_ok {
+                    let now = func
+                        .map(|f| crate::hardware_panel::mp_func_label_pin(pin as usize, f))
+                        .unwrap_or_default();
+                    problems.push(format!("MP{pin} is set to {now}"));
+                }
+                if !adc_ok {
+                    problems.push("the control ADC is disabled".into());
+                }
+                let fix = match (pin_ok, adc_ok) {
+                    (true, false) => "enable the control ADC",
+                    (false, true) => "set it to Aux ADC input",
+                    _ => "set it to Aux ADC input and enable the control ADC",
+                };
+                ui.label(
+                    egui::RichText::new(format!(
+                        "⚠ {} in the hardware settings: {fix} (Hardware › multipurpose pins), or this \
+                         block won't read the pot on MP{pin}.",
+                        problems.join(" and ")
+                    ))
+                    .color(Color32::from_rgb(235, 175, 60)),
+                );
+            }
+            return;
+        }
         let (pins, output): (Vec<u8>, bool) = match block {
             NativeBlock::GpioOut(g) => (vec![g.pin], true),
             NativeBlock::SignalDetect(d) => (d.gpio.into_iter().collect(), true),
@@ -311,15 +369,27 @@ impl App {
         let id = self.nodes[i].id;
         let family = x.curve_family();
         let mut y = x.clone();
-        ui.label(egui::RichText::new("Gain curve").strong())
-            .on_hover_text("Output level vs input level: the gain applied is (output − input).");
+        let title = ui.label(egui::RichText::new("Gain curve").strong());
+        help::hover_ui_en(
+            title,
+            "Gain curve",
+            Some("Output level vs input level: the gain applied is (output − input)."),
+        );
         let mut bp = x.uses_breakpoints();
         ui.horizontal(|ui| {
-            ui.label("Mode");
-            ui.selectable_value(&mut bp, false, "Standard")
-                .on_hover_text("Threshold / ratio above it, gate / expansion ratio below it.");
-            ui.selectable_value(&mut bp, true, "Breakpoints").on_hover_text(
-                "Draw the curve point by point (drag the points on the plot or edit the list).",
+            let lbl = ui.label("Mode");
+            help::hover_ui(lbl, "Mode");
+            let std = ui.selectable_value(&mut bp, false, "Standard");
+            help::hover_ui_en(
+                std,
+                "Standard",
+                Some("Threshold / ratio above it, gate / expansion ratio below it."),
+            );
+            let bps = ui.selectable_value(&mut bp, true, "Breakpoints");
+            help::hover_ui_en(
+                bps,
+                "Breakpoints",
+                Some("Draw the curve point by point (drag the points on the plot or edit the list)."),
             );
         });
         if bp != x.uses_breakpoints() {
@@ -332,29 +402,52 @@ impl App {
             };
         egui::Grid::new(("native_curve", id)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
             if !bp {
-                ui.label("Threshold").on_hover_text("Level above which the gain is reduced.");
+                let lbl = ui.label("Threshold");
+                help::hover_ui_en(lbl, "Threshold", Some("Level above which the gain is reduced."));
                 value(ui, &mut y.threshold_db, -89.0..=5.0, ("", " dB"));
                 ui.end_row();
-                ui.label("Ratio").on_hover_text("Compression above the threshold (N:1); 100:1 is a limiter.");
+                let lbl = ui.label("Ratio");
+                help::hover_ui_en(
+                    lbl,
+                    "Ratio",
+                    Some("Compression above the threshold (N:1); 100:1 is a limiter."),
+                );
                 value(ui, &mut y.ratio, 1.0..=100.0, ("", " : 1"));
                 ui.end_row();
-                ui.label("Gate").on_hover_text("Level below which the signal is expanded; -90 dB = off.");
+                let lbl = ui.label("Gate");
+                help::hover_ui_en(
+                    lbl,
+                    "Gate",
+                    Some("Level below which the signal is expanded; -90 dB = off."),
+                );
                 let top = y.threshold_db.min(5.0);
                 value(ui, &mut y.gate_db, -90.0..=top, ("", " dB"));
                 ui.end_row();
-                ui.label("Gate ratio")
-                    .on_hover_text("Expansion below the gate (1:N): 1 = none, 10 or more ≈ a gate.");
+                let lbl = ui.label("Gate ratio");
+                help::hover_ui_en(
+                    lbl,
+                    "Gate ratio",
+                    Some("Expansion below the gate (1:N): 1 = none, 10 or more ≈ a gate."),
+                );
                 value(ui, &mut y.gate_ratio, 1.0..=100.0, ("1 : ", ""));
                 ui.end_row();
             }
-            ui.label("Knee").on_hover_text("Soft rounds the corners of the curve; hard keeps them sharp.");
+            let lbl = ui.label("Knee");
+            help::hover_ui_en(
+                lbl,
+                "Knee",
+                Some("Soft rounds the corners of the curve; hard keeps them sharp."),
+            );
             ui.horizontal(|ui| {
-                ui.radio_value(&mut y.soft_knee, false, "Hard");
-                ui.radio_value(&mut y.soft_knee, true, "Soft");
+                let hard = ui.radio_value(&mut y.soft_knee, false, "Hard");
+                help::hover_ui(hard, "Hard");
+                let soft = ui.radio_value(&mut y.soft_knee, true, "Soft");
+                help::hover_ui(soft, "Soft");
             });
             ui.end_row();
         });
-        if ui.small_button("Reset 1:1").on_hover_text("No gain change: ratio 1:1, no gate.").clicked() {
+        let reset = ui.small_button("Reset 1:1");
+        if help::hover_ui_en(reset, "Reset 1:1", Some("No gain change: ratio 1:1, no gate.")).clicked() {
             (y.ratio, y.gate_ratio, y.gate_db) = (1.0, 1.0, -90.0);
             y.breakpoints.clear();
         }
@@ -387,9 +480,11 @@ impl App {
             }
             ui.horizontal(|ui| {
                 let (r, n) = native_delay_field(ui, d.max_delay, 1, longest, unit);
-                r.on_hover_text(format!(
-                    "The longest delay this block can be set to (at most {longest} samples)."
-                ));
+                help::hover_ui_en(
+                    r,
+                    "Max delay",
+                    Some(&format!("The longest delay this block can be set to (at most {longest} samples).")),
+                );
                 delay_alt_label(ui, f64::from(n), unit);
                 if n != d.max_delay {
                     new_max = Some(n);
@@ -451,12 +546,30 @@ impl App {
         }
         self.native_pin_hint(ui, &block);
         let id = self.nodes[i].id;
+        // A LevelMeter needs no editor of its own: the generic settings loop gives Mode (RMS /
+        // Peak) and the sliders give Hold (ms), Decay (dB/s) and, in RMS mode, RMS TC (dB/s).
         // Settings: structural ones (rebuilding the program) and on / off switches (mute, invert:
         // parameter words only).
         // The mixer edits its settings in its matrix.
         let settings = if matches!(block, NativeBlock::Mixer(_)) { Vec::new() } else { g.settings() };
         for (k, s) in settings.iter().enumerate() {
             let Some(cur) = g.setting_value(k) else { continue };
+            // The aux ADC's channel: the same picker as the SigmaStudio Aux ADC input, naming the
+            // channel's MP pin and its role in the hardware settings.
+            if matches!(block, NativeBlock::AuxAdc(_)) && s.label == "Channel" {
+                let mut ch = cur as u8;
+                let pins = self.pin_ctx(i);
+                ui.horizontal(|ui| {
+                    let lbl = ui.label(&s.label);
+                    help::hover_with_fr(lbl, Some(s.help), help::fr_prop(g.class(), &s.label));
+                    crate::selector::aux_channel_picker(ui, ("native_aux_ch", id), &mut ch, &pins);
+                });
+                if ch as u32 != cur {
+                    self.set_native_setting(i, k, ch as u32);
+                    return;
+                }
+                continue;
+            }
             // The crossover designer has every band's Invert box, the compressor's curve editor its
             // knee.
             if matches!(block, NativeBlock::Crossover(_)) && s.label.ends_with(" Invert") {
@@ -506,7 +619,8 @@ impl App {
                             .response
                     }
                 };
-                resp.on_hover_text(s.help);
+                let fr = help::fr_prop(g.class(), &s.label);
+                help::hover_with_fr(resp, Some(s.help), fr);
             });
             if v != cur {
                 self.set_native_setting(i, k, v);
@@ -555,19 +669,24 @@ impl App {
             let Some(cur) = g.control_value(k) else { continue };
             let mut v = cur;
             ui.horizontal(|ui| {
-                ui.label(&c.label);
+                let lbl = ui.label(&c.label);
+                help::hover_with_fr(lbl, None, help::fr_ctl(g.class(), &c.label));
                 // Shrink the slider so the row (label, slider, value box) fits the panel's width
                 // instead of widening the panel.
                 let fit = (ui.available_width() - SLIDER_VALUE_W).max(40.0);
                 ui.spacing_mut().slider_width = ui.spacing().slider_width.min(fit);
                 let unit = c.unit.map(|u| format!(" {u}")).unwrap_or_default();
-                ui.add(
+                let slider = ui.add(
                     egui::Slider::new(&mut v, c.min..=c.max)
                         .update_while_editing(false)
                         .clamping(egui::SliderClamping::Never)
                         .suffix(unit),
-                )
-                .on_hover_text(format!("{} … {}", c.min, c.max));
+                );
+                help::hover_with_fr(
+                    slider,
+                    Some(&format!("{} … {}", c.min, c.max)),
+                    help::fr_ctl(g.class(), &c.label),
+                );
             });
             let v = if v.is_finite() { v.clamp(c.hard_min, c.hard_max) } else { cur };
             if v != cur {
@@ -575,16 +694,21 @@ impl App {
             }
         }
         ui.add_space(4.0);
-        egui::CollapsingHeader::new("Advanced (raw coefficients)").id_salt(("native_coeffs", id)).show(
-            ui,
-            |ui| {
+        let adv = egui::CollapsingHeader::new("Advanced (raw coefficients)")
+            .id_salt(("native_coeffs", id))
+            .show(ui, |ui| {
                 let names = self.nodes[i].native_coeff_names();
                 for (name, v) in names.iter().zip(&self.nodes[i].params) {
-                    ui.label(egui::RichText::new(format!("{name}: {v:.6}")).monospace().small().weak())
-                        .on_hover_text("Computed from the controls above");
+                    let l =
+                        ui.label(egui::RichText::new(format!("{name}: {v:.6}")).monospace().small().weak());
+                    help::hover_ui_en(
+                        l,
+                        "Computed from the controls",
+                        Some("Computed from the controls above"),
+                    );
                 }
-            },
-        );
+            });
+        help::hover_ui(adv.header_response, "Advanced (raw coefficients)");
     }
 }
 
@@ -645,10 +769,11 @@ fn width_label(w: Width) -> &'static str {
 /// the SigmaStudio EQ cells' band columns. The width label toggles between SigmaStudio's parameter
 /// and Q (double-click), keeping the response.
 fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut nat::eq::Band, col_w: f32) {
-    let small = |ui: &mut egui::Ui, t: &str| {
-        ui.label(egui::RichText::new(t).small().weak());
+    let small = |ui: &mut egui::Ui, t: &str, key: &str| {
+        let l = ui.label(egui::RichText::new(t).small().weak());
+        help::hover_ui(l, key);
     };
-    small(ui, "Filter Type");
+    small(ui, "Filter Type", "EQ filter type");
     let (mut shape, mut design) = band_menu_pos(band.kind);
     let before = shape;
     egui::ComboBox::from_id_salt(salt).selected_text(BAND_MENU[shape].0).width(col_w - 12.0).show_ui(
@@ -664,7 +789,7 @@ fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut 
     }
     let designs = BAND_MENU[shape].1;
     if designs.len() > 1 {
-        small(ui, "Algorithm");
+        small(ui, "Algorithm", "Algorithm");
         egui::ComboBox::from_id_salt((salt, "algo"))
             .selected_text(designs[design].0)
             .width(col_w - 12.0)
@@ -675,7 +800,7 @@ fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut 
             });
     }
     band.set_kind(designs[design].1);
-    small(ui, "Frequency");
+    small(ui, "Frequency", "Band frequency");
     ui.add(
         egui::DragValue::new(&mut band.freq_hz)
             .update_while_editing(false)
@@ -684,7 +809,8 @@ fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut 
             .suffix(" Hz"),
     );
     if band.kind.uses_boost() {
-        ui.label(egui::RichText::new("Boost").small().weak()).on_hover_text("Bell / shelf amount");
+        let l = ui.label(egui::RichText::new("Boost").small().weak());
+        help::hover_ui_en(l, "Boost", Some("Bell / shelf amount"));
         ui.add(
             egui::DragValue::new(&mut band.gain_db)
                 .update_while_editing(false)
@@ -701,19 +827,23 @@ fn native_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut 
                         egui::Button::new(egui::RichText::new(width_label(mode)).small().underline())
                             .frame_when_inactive(false),
                     )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(format!("Double-click to switch to {}", width_label(alt)));
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = help::hover_ui_en(
+                    resp,
+                    "Width",
+                    Some(&format!("Double-click to switch to {}", width_label(alt))),
+                );
                 if resp.double_clicked() && !band.toggle_width() {
-                    resp.on_hover_text(format!("No {} equivalent at this boost", width_label(alt)));
+                    let _ = resp.on_hover_text(format!("No {} equivalent at this boost", width_label(alt)));
                 }
             }
-            None => small(ui, width_label(mode)),
+            None => small(ui, width_label(mode), "Width"),
         }
         let range = band.width_range();
         ui.add(egui::DragValue::new(&mut band.q).update_while_editing(false).speed(0.01).range(range));
     }
-    ui.label(egui::RichText::new("Gain").small().weak())
-        .on_hover_text("Flat level applied to the whole band");
+    let l = ui.label(egui::RichText::new("Gain").small().weak());
+    help::hover_ui_en(l, "Band gain", Some("Flat level applied to the whole band"));
     ui.add(
         egui::DragValue::new(&mut band.level_db)
             .update_while_editing(false)
@@ -1428,10 +1558,12 @@ mod tests {
             let flag =
                 |l: &str| g.settings().iter().position(|s| s.label == l).and_then(|k| g.setting_value(k));
             // Control and I/O blocks read registers the simulator leaves at 0, or only drive a pin;
-            // a silence detector or an "is zero" compare fed noise outputs 0.
+            // a silence detector, an "is zero" compare fed noise or a level meter (no audio output)
+            // outputs 0.
             let control = matches!(
                 block,
                 NativeBlock::SignalDetect(_)
+                    | NativeBlock::LevelMeter(_)
                     | NativeBlock::Compare(_)
                     | NativeBlock::AuxAdc(_)
                     | NativeBlock::GpioIn(_)
@@ -1575,6 +1707,12 @@ mod tests {
                 ..SignalDetect::default()
             }),
             NativeBlock::Envelope(Envelope { channels: 99, hold_ms: f64::NAN, ..Envelope::default() }),
+            NativeBlock::LevelMeter(LevelMeter {
+                rms_tc_dbps: f64::NAN,
+                hold_ms: f64::INFINITY,
+                decay_dbps: f64::NAN,
+                ..LevelMeter::default()
+            }),
             NativeBlock::Compare(Compare {
                 channels: 0,
                 threshold: f64::NAN,

@@ -946,6 +946,11 @@ fn native_families() -> Vec<Vec<NativeBlock>> {
             NativeBlock::Envelope(Envelope { channels, detector, ..Envelope::default() })
         }));
     }
+    // A level meter runs the mono envelope's code with its output word as a readback slot, so a
+    // program holding one reads as that SigmaStudio envelope cell with the meter as its twin.
+    for mode in [MeterMode::Rms, MeterMode::Peak] {
+        out.push(one(NativeBlock::LevelMeter(LevelMeter { mode, ..LevelMeter::default() })));
+    }
     for mode in [CompareMode::Above, CompareMode::Crossing, CompareMode::Zero, CompareMode::NonZero] {
         for hysteresis in [false, true] {
             out.push(sizes(1, &|channels| {

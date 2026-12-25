@@ -114,8 +114,9 @@ impl App {
         // Structural edits go to `s`, tunable ones to `t`; one widget changes per frame.
         let (mut s, mut t) = (m.clone(), m.clone());
         ui.horizontal(|ui| {
-            ui.label("Channels");
-            egui::ComboBox::from_id_salt(("mixer_channels", id))
+            let lbl = ui.label("Channels");
+            help::hover_prop(lbl, "Native.Mixer", "Channels");
+            let resp = egui::ComboBox::from_id_salt(("mixer_channels", id))
                 .selected_text(match m.channels {
                     1 => "1 (mono)".to_string(),
                     2 => "2 (stereo)".to_string(),
@@ -128,25 +129,32 @@ impl App {
                         ui.selectable_value(&mut s.channels, n, label);
                     }
                 })
-                .response
-                .on_hover_text(
+                .response;
+            help::hover_prop_en(
+                resp,
+                "Native.Mixer",
+                "Channels",
+                Some(
                     "Channels per input and output: 2 makes every input and output a stereo pair \
                      sharing one crosspoint.",
-                );
+                ),
+            );
         });
         ui.horizontal(|ui| {
-            ui.label("Inputs");
-            ui.add(
+            let lbl = ui.label("Inputs");
+            help::hover_prop(lbl, "Native.Mixer", "Inputs");
+            let r = ui.add(
                 egui::DragValue::new(&mut s.inputs).range(1..=mixer::MAX_INPUTS).update_while_editing(false),
-            )
-            .on_hover_text("Removing inputs drops their wires.");
-            ui.label("Outputs");
-            ui.add(
+            );
+            help::hover_prop_en(r, "Native.Mixer", "Inputs", Some("Removing inputs drops their wires."));
+            let lbl = ui.label("Outputs");
+            help::hover_prop(lbl, "Native.Mixer", "Outputs");
+            let r = ui.add(
                 egui::DragValue::new(&mut s.outputs)
                     .range(1..=mixer::MAX_OUTPUTS)
                     .update_while_editing(false),
-            )
-            .on_hover_text("Removing outputs drops their wires.");
+            );
+            help::hover_prop_en(r, "Native.Mixer", "Outputs", Some("Removing outputs drops their wires."));
         });
         let (mi, k) = (m.inputs as usize, m.outputs as usize);
         let routed = m.routed();
@@ -157,11 +165,12 @@ impl App {
                     ui.label(egui::RichText::new(group_label("Out", o, m.channels)).strong());
                 }
                 ui.end_row();
-                ui.label(egui::RichText::new("Mode").weak());
+                let lbl = ui.label(egui::RichText::new("Mode").weak());
+                help::hover_prop(lbl, "Native.Mixer", "Mode");
                 for o in 0..k {
                     let cur = mixer::mode_choice(&m.out(o));
                     let mut v = cur;
-                    egui::ComboBox::from_id_salt(("mixer_mode", id, o))
+                    let resp = egui::ComboBox::from_id_salt(("mixer_mode", id, o))
                         .selected_text(MODE_CHOICES[cur].0)
                         .width(96.0)
                         .show_ui(ui, |ui| {
@@ -169,12 +178,17 @@ impl App {
                                 ui.selectable_value(&mut v, n, *label);
                             }
                         })
-                        .response
-                        .on_hover_text(
+                        .response;
+                    help::hover_prop_en(
+                        resp,
+                        "Native.Mixer",
+                        "Mode",
+                        Some(
                             "Mix: a gain per input. Select: one input. Crossfade: between two inputs. \
                              Route: the Route outputs share one input and carry it to one of them (a \
                              demux). Clickless ramps instead of jumping.",
-                        );
+                        ),
+                    );
                     if v != cur {
                         let (_, mode, clickless) = MODE_CHOICES[v];
                         let x = s.out_mut(o);
@@ -193,9 +207,15 @@ impl App {
                 // ramp.
                 let pins: Vec<usize> = (0..k).filter(|&o| mixer_has_pin_option(&m, o, &routed)).collect();
                 if !pins.is_empty() {
-                    ui.label(egui::RichText::new("Pin").weak()).on_hover_text(
-                        "Read the selection / position from a control input pin (GPIO, pot, another \
-                         block) instead of this panel.",
+                    let lbl = ui.label(egui::RichText::new("Pin").weak());
+                    help::hover_prop_en(
+                        lbl,
+                        "Native.Mixer",
+                        "Pin",
+                        Some(
+                            "Read the selection / position from a control input pin (GPIO, pot, another \
+                             block) instead of this panel.",
+                        ),
                     );
                     for o in 0..k {
                         if !pins.contains(&o) {
@@ -214,20 +234,21 @@ impl App {
                     ui.end_row();
                 }
                 if (0..k).any(|o| m.mode(o) == Mode::Crossfade && !m.out(o).pin) {
-                    ui.label(egui::RichText::new("Position").weak());
+                    let lbl = ui.label(egui::RichText::new("Position").weak());
+                    help::hover_prop(lbl, "Native.Mixer", "Position");
                     for o in 0..k {
                         if m.mode(o) != Mode::Crossfade || m.out(o).pin {
                             ui.label("");
                             continue;
                         }
-                        ui.add(
+                        let r = ui.add(
                             egui::DragValue::new(&mut t.out_mut(o).position)
                                 .range(0.0..=1.0)
                                 .speed(0.01)
                                 .max_decimals(3)
                                 .update_while_editing(false),
-                        )
-                        .on_hover_text("0 = only A, 1 = only B.");
+                        );
+                        help::hover_prop_en(r, "Native.Mixer", "Position", Some("0 = only A, 1 = only B."));
                     }
                     ui.end_row();
                 }
@@ -239,7 +260,8 @@ impl App {
                     })
                     .collect();
                 if !ramps.is_empty() {
-                    ui.label(egui::RichText::new("Slew").weak());
+                    let lbl = ui.label(egui::RichText::new("Slew").weak());
+                    help::hover_prop(lbl, "Native.Mixer", "Slew");
                     for o in 0..k {
                         if !ramps.contains(&o) {
                             ui.label("");
@@ -252,8 +274,10 @@ impl App {
                         };
                         let x = t.out_mut(o);
                         x.slew = x.slew.clamp(lo, hi);
-                        ui.add(egui::DragValue::new(&mut x.slew).range(lo..=hi).update_while_editing(false))
-                            .on_hover_text("Ramp speed: lower is faster.");
+                        let r = ui.add(
+                            egui::DragValue::new(&mut x.slew).range(lo..=hi).update_while_editing(false),
+                        );
+                        help::hover_prop_en(r, "Native.Mixer", "Slew", Some("Ramp speed: lower is faster."));
                     }
                     ui.end_row();
                 }
@@ -300,25 +324,33 @@ impl App {
                 }
             }
             Mode::Select if m.inputs < 2 => {
-                ui.label(egui::RichText::new("●").weak()).on_hover_text("The only input");
+                let l = ui.label(egui::RichText::new("●").weak());
+                help::hover_prop(l, "Native.Mixer", "The only input");
             }
             Mode::Select if x.pin => {
-                ui.label(egui::RichText::new("pin").weak()).on_hover_text("Selected by the control pin");
+                let l = ui.label(egui::RichText::new("pin").weak());
+                help::hover_prop(l, "Native.Mixer", "Selected by the control pin");
             }
             Mode::Select => {
                 let on = m.selected(o) as usize == d;
-                if ui.radio(on, "").on_hover_text("Route this input").clicked() && !on {
+                let r = ui.radio(on, "");
+                let r = help::hover_prop(r, "Native.Mixer", "Route this input");
+                if r.clicked() && !on {
                     t.out_mut(o).select = d as u16;
                 }
             }
             Mode::Crossfade => {
                 let (a, b) = m.crossfade_inputs(o);
                 ui.horizontal(|ui| {
-                    let ra = ui.selectable_label(a as usize == d, "A").on_hover_text("Input A (position 0).");
+                    let ra = ui.selectable_label(a as usize == d, "A");
+                    let ra =
+                        help::hover_prop_en(ra, "Native.Mixer", "Input A", Some("Input A (position 0)."));
                     if ra.clicked() {
                         s.out_mut(o).a = d as u16;
                     }
-                    let rb = ui.selectable_label(b as usize == d, "B").on_hover_text("Input B (position 1).");
+                    let rb = ui.selectable_label(b as usize == d, "B");
+                    let rb =
+                        help::hover_prop_en(rb, "Native.Mixer", "Input B", Some("Input B (position 1)."));
                     if rb.clicked() {
                         s.out_mut(o).b = d as u16;
                     }
@@ -330,12 +362,17 @@ impl App {
                 let on = source && m.route_select() as usize == at;
                 if m.route.pin && routed.len() >= 2 {
                     let text = if source { "pin" } else { "" };
-                    ui.label(egui::RichText::new(text).weak()).on_hover_text("Routed by the control pin");
+                    let l = ui.label(egui::RichText::new(text).weak());
+                    help::hover_prop(l, "Native.Mixer", "Routed by the control pin");
                     return;
                 }
-                let hint =
-                    if source { "Carry the routed input on this output" } else { "Route this input instead" };
-                if ui.radio(on, "").on_hover_text(hint).clicked() && !on {
+                let (key, hint) = if source {
+                    ("Carry the routed input", "Carry the routed input on this output")
+                } else {
+                    ("Route this input instead", "Route this input instead")
+                };
+                let r = help::hover_prop_en(ui.radio(on, ""), "Native.Mixer", key, Some(hint));
+                if r.clicked() && !on {
                     if source {
                         t.route.select = at as u16;
                     } else {
@@ -380,8 +417,13 @@ fn gain_field(ui: &mut egui::Ui, salt: (u32, usize, usize), cur: Option<f64>) ->
                     }),
             )
         })
-        .inner
-        .on_hover_text("Crosspoint gain. Right-click for 0 dB / off.");
+        .inner;
+    let r = help::hover_prop_en(
+        r,
+        "Native.Mixer",
+        "Crosspoint gain",
+        Some("Crosspoint gain. Right-click for 0 dB / off."),
+    );
     let mut set = None;
     r.context_menu(|ui| {
         if ui.button("0 dB").clicked() {

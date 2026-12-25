@@ -227,6 +227,85 @@ fn meters_light_the_case_the_simulated_pin_selects() {
     let _ = std::fs::remove_dir_all(cfg);
 }
 
+/// A Native.LevelMeter's readback word reaches the canvas in simulation mode: entering simulation
+/// turns Meters on after the download, and the meter poll thread reads the level word from the
+/// simulated data memory (`Sim::read_data`) and drains it into `meter_vals`, where the VU bar's
+/// `(cell, 0)` key finds it. RMS of DC 0.5 is the mean square 0.25, i.e. -6.02 dBFS.
+#[test]
+fn level_meter_readback_reaches_the_ui_in_simulation() {
+    let (mut app, cfg) = test_app("levelmeter");
+    let dc = add(&mut app, Kind::Cell("DCInpAlg".into()), 0.0);
+    app.nodes[dc].params = vec![0.5];
+    let m = add(&mut app, Kind::Cell(sigma100::native::level_meter::CLASS.into()), 150.0);
+    let o = add(&mut app, Kind::Out { digout: 8 }, 300.0);
+    wire(&mut app, (dc, 0), (o, 0));
+    wire(&mut app, (dc, 0), (m, 0));
+    app.set_simulation(true);
+    wait_flash(&mut app);
+    assert!(app.meters, "simulation mode turns Meters on after the download");
+    let prog = app.last.clone().expect("downloaded program");
+    let cell = app.engine_ids()[m].unwrap();
+    assert!(
+        prog.readback_points().iter().any(|p| p.cell_id == cell && p.pin == 0),
+        "the LevelMeter cell survives the Optimised compile and exposes its level slot"
+    );
+    // Feed the meter DC 0.5 until its RMS average settles on 0.25.
+    app.simulation.board.process(25_000, |_, _| {}, |_, _| {});
+    let ctx = egui::Context::default();
+    let t = std::time::Instant::now();
+    let mut val = None;
+    while t.elapsed().as_secs() < 5 && val.is_none_or(|v: f64| (v - 0.25).abs() >= 1e-2) {
+        app.meters_tick(&ctx);
+        val = app.meter_vals.get(&(cell, 0)).copied();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    app.meters = false;
+    app.meters_tick(&ctx);
+    let v = val.expect("the LevelMeter readback reaches meter_vals");
+    assert!((v - 0.25).abs() < 1e-2, "RMS mean square of DC 0.5: {v}");
+    let db = crate::canvas::level_meter_db(v, sigma100::native::MeterMode::Rms);
+    assert!((db - -6.0206).abs() < 0.1, "{db} dBFS");
+    let _ = std::fs::remove_dir_all(cfg);
+}
+
+/// Live audio simulation (Play): the runtime thread runs the board in real time from a 1 kHz
+/// -12 dBFS sine source while the meter poll thread reads the LevelMeter's level word — the same
+/// chain the canvas uses for its VU bar.
+#[test]
+fn level_meter_reads_the_live_simulation_playback() {
+    let (mut app, cfg) = test_app("levelmeter-live");
+    let i = add(&mut app, Kind::In { mode: InMode::I2s }, 0.0);
+    let m = add(&mut app, Kind::Cell(sigma100::native::level_meter::CLASS.into()), 150.0);
+    let o = add(&mut app, Kind::Out { digout: 8 }, 300.0);
+    wire(&mut app, (i, 0), (o, 0));
+    wire(&mut app, (i, 0), (m, 0));
+    let mut c = SimConfig::default();
+    c.sources[0] = Source::Sine { freq: 1000.0, level_db: -12.0 };
+    app.simulation.set_cfg(c);
+    app.set_simulation(true);
+    wait_flash(&mut app);
+    app.simulation_play();
+    assert!(app.simulation.runtime.is_some(), "{}", app.status);
+    let cell = app.engine_ids()[m].unwrap();
+    let ctx = egui::Context::default();
+    let t = std::time::Instant::now();
+    let mut val = None;
+    while t.elapsed().as_secs_f64() < 5.0 && val.is_none_or(|v: f64| v < 1e-3) {
+        app.meters_tick(&ctx);
+        val = app.meter_vals.get(&(cell, 0)).copied();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.simulation_stop();
+    app.meters = false;
+    app.meters_tick(&ctx);
+    let v = val.expect("the LevelMeter reads the live simulation");
+    assert!(v > 1e-3, "level {v}");
+    let db = crate::canvas::level_meter_db(v, sigma100::native::MeterMode::Rms);
+    assert!(db > -30.0 && db < 0.0, "{db} dBFS for a 1 kHz -12 dBFS sine");
+    app.set_simulation(false);
+    let _ = std::fs::remove_dir_all(cfg);
+}
+
 /// What a device playing `prog` for `seconds` hears through the live path (simulation thread →
 /// output ring → the device callback a cpal stream runs), pulling `period`-frame callbacks in real
 /// time from a plain thread: no UI frame runs at all. Returns the interleaved stereo frames and

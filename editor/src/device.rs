@@ -168,7 +168,7 @@ pub(crate) const EEPROM_SIZES: &[(usize, &str)] = &[
 pub(crate) const EEPROM_PAGES: &[usize] = &[8, 16, 32, 64, 128];
 
 /// The self-boot EEPROM as the user set it up: capacity, page size and internal-address width.
-/// Choosing a size fills in the usual 24Cxx page and address width for it
+/// Choosing a size fills in the safe default page and address width for it
 /// ([`sigma100::download::eeprom_geometry`]); the user can change both to match the actual chip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EepromSetup {
@@ -178,7 +178,7 @@ pub(crate) struct EepromSetup {
 }
 
 impl EepromSetup {
-    /// The usual 24Cxx chip of `size` bytes.
+    /// The default 24Cxx setup for a chip of `size` bytes.
     pub(crate) fn for_size(size: usize) -> Self {
         let (addr_bytes, page) = sigma100::download::eeprom_geometry(size);
         EepromSetup { size, page, addr_bytes }
@@ -226,16 +226,25 @@ pub(crate) enum GateFail {
     Compile(String),
 }
 
+/// A meter reading keyed by (engine cell id, output pin).
+pub(crate) type MeterReading = ((u32, u16), f64);
+
 /// A message from the meter poll thread: either a fresh batch of `(cell_id, pin) → value` readings,
 /// or a one-shot error string (surfaced once, not spammed).
 pub(crate) enum MeterMsg {
-    Values(Vec<((u32, u16), f64)>),
+    Values(Vec<MeterReading>),
     Error(String),
 }
 
 /// Meter poll rate: ~25 Hz is smooth for a level/ratio indicator without hammering the USB bus or
 /// starving live-tuning pushes (which share the one device handle).
 pub(crate) const METER_INTERVAL: std::time::Duration = std::time::Duration::from_millis(40);
+
+/// Whether `prog` has a live-readback tap the ADAU1701's Data Capture registers can latch on a
+/// real board (a [`compile::ReadbackPoint`] with a capture word).
+pub(crate) fn has_capture_points(prog: &compile::CompiledProgram) -> bool {
+    prog.readback_points().iter().any(|p| p.capture_word().is_some())
+}
 
 /// Debounce for a live push: dragging a slider coalesces edits within this window into one write.
 pub(crate) const LIVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(50);
@@ -255,9 +264,16 @@ impl App {
 
     /// Whether Meters can read real values from the connection. They read data memory, which the
     /// ADAU1701's control port doesn't expose (it reads parameter RAM at that address instead), so
-    /// only the simulator, which serves data memory, gives right values.
+    /// the simulator serves data memory directly; a real board (USBi / TCP) feeds a meter through
+    /// the Data Capture register (`0x081A`) when the compiled program has at least one readback
+    /// point with a capture word (see [`has_capture_points`]).
     pub(crate) fn meters_readable(&self) -> bool {
-        matches!(self.connection, Connection::Sim(_))
+        match &self.connection {
+            Connection::Sim(_) => true,
+            Connection::Usbi(_) | Connection::Tcp(_) => {
+                self.compile_program().is_ok_and(|p| has_capture_points(&p))
+            }
+        }
     }
 
     /// Id of the open device link (see [`Device::link_id`]); 0 when none is open.
@@ -328,10 +344,16 @@ impl App {
                 // The download established this exact program on the device → it's now the
                 // Live baseline, so Live may be enabled to tune it (param-diff streaming).
                 if let Some(p) = self.flash_dl_prog.take() {
+                    let capturable = has_capture_points(&p);
                     self.live_sig = Self::live_signature(&p);
                     self.live_pushed = Some(p);
                     self.live_link = self.device_link();
                     self.live_core = self.flash_dl_core.take();
+                    // The simulator serves data memory, and a board's Data Capture registers latch
+                    // any tap with a capture word: turn Meters on as soon as a program is loaded.
+                    if self.simulation.enabled || capturable {
+                        self.meters = true;
+                    }
                 }
                 if job.kind == TransferKind::Eeprom {
                     self.xfer.warning = None;
@@ -660,10 +682,17 @@ impl App {
                         if pushed.full.is_some() {
                             self.live_core = Some(self.hw.core_control() as u16);
                         }
+                        let capturable = has_capture_points(&pushed.prog);
                         self.live_pushed = Some(pushed.prog);
                         self.live_link = pushed.link;
                         // These node IDs are now the ones running in RAM.
                         self.on_device = self.live_ids.iter().copied().collect();
+                        // A topology edit disables Meters until the program is loaded again; the
+                        // simulator serves data memory and a board's Data Capture registers latch
+                        // the program's capturable taps, so re-enable them here.
+                        if self.simulation.enabled || capturable {
+                            self.meters = true;
+                        }
                         self.set_status(match pushed.full {
                             Some(why) => format!("Live: pushed ({why})."),
                             None => "Live: pushed.".into(),
@@ -826,11 +855,12 @@ impl App {
     // ---- Live readback / meters ----
     //
     // While the Meters toggle is on and a device is Present, a background thread polls the current
-    // program's `readback_points` (limiter ratio/active, ReadBackAlg output — all param-RAM slots
-    // that the control port can read on the 1701) at ~25 Hz, decodes each 5.23 word, and posts the
-    // values over a channel. The UI stores them per (cell,pin) and draws small meter widgets. The
-    // poll thread locks the SAME shared USBi handle as live-tuning + flashing (`with_device`), so a
-    // read never races a write for the device. Gated on Present + Meters on; paused during a flash.
+    // program's `readback_points` at ~25 Hz and posts the values over a channel: on the simulator it
+    // reads each tap's data-RAM address, while on a real board it goes through the ADAU1701 Data
+    // Capture register (`0x081A`) for every tap the compiler gave a capture word. The UI stores them
+    // per (cell,pin) and draws small meter widgets. The poll thread locks the SAME shared USBi handle
+    // as live-tuning + flashing (`with_device`), so a read never races a write for the device. Gated
+    // on Present + Meters on; paused during a flash.
 
     /// A cheap signature of the readback tap LAYOUT (addresses + kinds, in order) — so we only swap
     /// the poll thread's tap list when the taps actually change, not on every coefficient edit.
@@ -905,25 +935,49 @@ impl App {
             self.meter_job = Some((rx, stop.clone()));
             let dev = self.dev.clone();
             let points = self.meter_points.clone();
+            // The simulator reads data RAM at the tap addresses; a real board has to go through
+            // the Data Capture register instead (write the capture word, settle, read 3 bytes).
+            let hardware = !matches!(self.connection, Connection::Sim(_));
             let conn = self.connection.clone();
             let ctx2 = ctx.clone();
             std::thread::spawn(move || {
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    // Snapshot the current taps (addresses + identity) under a short lock.
-                    let taps: Vec<((u32, u16), u16)> = {
+                    // Snapshot the current taps (identity + capture word + address) under a short lock.
+                    let taps: Vec<((u32, u16), Option<u16>, u16)> = {
                         let g = points.lock().unwrap_or_else(|e| e.into_inner());
-                        g.iter().map(|p| ((p.cell_id, p.pin), p.addr)).collect()
+                        g.iter().map(|p| ((p.cell_id, p.pin), p.capture_word(), p.addr)).collect()
                     };
-                    if !taps.is_empty() {
-                        let addrs: Vec<u16> = taps.iter().map(|&(_, a)| a).collect();
-                        let res = with_device(&dev, &conn, |d| d.read_words(&addrs));
-                        match res {
-                            Ok(words) => {
-                                let vals: Vec<((u32, u16), f64)> = taps
-                                    .iter()
+                    let res: Option<Result<Vec<MeterReading>, DeviceError>> = if hardware {
+                        let capturable: Vec<((u32, u16), u16)> =
+                            taps.iter().filter_map(|&(key, cap, _)| cap.map(|w| (key, w))).collect();
+                        if capturable.is_empty() {
+                            None
+                        } else {
+                            Some(with_device(&dev, &conn, |d| {
+                                let mut vals: Vec<MeterReading> = Vec::with_capacity(capturable.len());
+                                for &(key, word) in &capturable {
+                                    vals.push((key, f64::from(d.read_capture(word)?)));
+                                }
+                                Ok(vals)
+                            }))
+                        }
+                    } else {
+                        let addrs: Vec<u16> = taps.iter().map(|&(_, _, a)| a).collect();
+                        if addrs.is_empty() {
+                            None
+                        } else {
+                            Some(with_device(&dev, &conn, |d| d.read_words(&addrs)).map(|words| {
+                                taps.iter()
+                                    .map(|&(key, _, _)| key)
                                     .zip(words)
-                                    .map(|(&(key, _), w)| (key, compile::CompiledProgram::decode_readback(w)))
-                                    .collect();
+                                    .map(|(key, w)| (key, compile::CompiledProgram::decode_readback(w)))
+                                    .collect()
+                            }))
+                        }
+                    };
+                    if let Some(res) = res {
+                        match res {
+                            Ok(vals) => {
                                 if tx.send(MeterMsg::Values(vals)).is_err() {
                                     break;
                                 }
@@ -1513,8 +1567,8 @@ impl App {
                     ui.label("Size").on_hover_text(
                         "Capacity of the board's self-boot EEPROM. Write EEPROM refuses an image that \
                          doesn't fit instead of wrapping around and overwriting its start. The ADAU1701 \
-                         boards we know use a 24C64 (8 KB) or bigger. Choosing a size sets the usual \
-                         page size and address width for it.",
+                         boards we know use a 24C64 (8 KB) or bigger. Choosing a size sets the safe \
+                         default page size and address width for it.",
                     );
                     let label = EEPROM_SIZES
                         .iter()
@@ -1530,9 +1584,10 @@ impl App {
                     });
                     ui.end_row();
                     ui.label("Page size").on_hover_text(
-                        "The most bytes the chip takes in one write, from its datasheet (24C64 parts \
-                         use 32 or 64 depending on the maker). Too big corrupts the image; smaller \
-                         always works, only slower: 16 suits any 24Cxx from 2 KB up.",
+                        "The most bytes the chip takes in one write. Default 16 bytes, which every \
+                         24Cxx from 2 KB up accepts (24C64 parts use 32 or 64 depending on the maker). \
+                         Too big corrupts the image and fails verification; raising it to the \
+                         datasheet's page size is only faster.",
                     );
                     egui::ComboBox::from_id_salt("conn_eeprom_page")
                         .selected_text(format!("{} bytes", ee.page))
@@ -1972,6 +2027,13 @@ mod tests {
             assert!(t0.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn connection_window_defaults_to_the_safe_eeprom_setup() {
+        let f = ConnForm::default();
+        assert_eq!((f.eeprom.size, f.eeprom.page, f.eeprom.addr_bytes), (8192, 16, 2));
+        assert_eq!(EepromSetup::of(&Connection::default()), f.eeprom);
     }
 
     #[test]

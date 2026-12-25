@@ -885,11 +885,25 @@ mod tests {
             assert!(notes.is_empty(), "{}: {notes:?}", ex.title);
             let _ = std::fs::remove_dir_all(cfg);
         }
+        // The pot example reads aux ADC 0 = MP9, already Aux ADC in the APM2 default: no pin change.
         let (mut app, cfg) = test_app("open-pot");
         let pot =
             EXAMPLES.iter().position(|e| e.file.is_some_and(|f| f.name == "system_2_1_sub_pot.adauproj"));
         app.open_example(pot.unwrap());
-        assert!(app.status.contains("Pins set up: MP9"), "{}", app.status);
+        assert!(app.status.contains("Opened example"), "{}", app.status);
+        assert!(!app.status.contains("Pins set up"), "{}", app.status);
+        assert_eq!(app.hw, sigma100::hardware::HardwareConfig::apm2());
+        let _ = std::fs::remove_dir_all(cfg);
+        // A GPIO example on MP2 (an aux-ADC pot pin in the APM2 default) gets its pin set back to
+        // GPIO input, and the status says so.
+        let (mut app, cfg) = test_app("open-gpio");
+        let sw = EXAMPLES.iter().position(|e| e.file.is_some_and(|f| f.name == "gpio_2way_switch.adauproj"));
+        app.open_example(sw.unwrap());
+        assert!(
+            app.status.contains("Pins set up: MP2: Aux ADC input -> GPIO input (debounced)"),
+            "{}",
+            app.status
+        );
         let _ = std::fs::remove_dir_all(cfg);
     }
 
@@ -902,6 +916,11 @@ mod tests {
         for ex in EXAMPLES {
             let (mut app, cfg) = test_app(&format!("clean-{}", ex.file.map_or("minimal", |f| f.name)));
             (ex.build)(&mut app);
+            // As File ▸ Examples opens it: the default hardware setup, then the pins its blocks read.
+            app.hw = crate::hardware_panel::load_default_hardware();
+            for i in 0..app.nodes.len() {
+                app.configure_pins_for(i);
+            }
             app.refresh_hw_notes();
             let notes: Vec<&str> = app.hw_notes.iter().map(|n| n.text.as_str()).collect();
             assert!(notes.is_empty(), "{}: {notes:?}", ex.title);

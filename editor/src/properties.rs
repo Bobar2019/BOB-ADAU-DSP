@@ -151,14 +151,16 @@ pub(crate) fn crossover_type_combo(
     salt: impl std::hash::Hash + std::fmt::Debug,
     ty: &mut filter::CrossoverType,
 ) {
-    egui::ComboBox::from_id_salt(salt).selected_text(ty.label()).width(ui.available_width() - 4.0).show_ui(
-        ui,
-        |ui| {
+    let resp = egui::ComboBox::from_id_salt(salt)
+        .selected_text(ty.label())
+        .width(ui.available_width() - 4.0)
+        .show_ui(ui, |ui| {
             for t in filter::CrossoverType::ALL {
                 ui.selectable_value(ty, t, t.label());
             }
-        },
-    );
+        })
+        .response;
+    help::hover_ui(resp, "Filter Type");
 }
 
 impl App {
@@ -283,7 +285,8 @@ impl App {
         let hint = self.nodes[i].title();
         self.nodes[i].label = label;
         ui.horizontal(|ui| {
-            ui.label("Name");
+            let lbl = ui.label("Name");
+            help::hover_ui(lbl, "Name");
             ui.add(egui::TextEdit::singleline(&mut self.nodes[i].label).hint_text(hint));
         });
     }
@@ -413,7 +416,8 @@ impl App {
                     let mut pin = cur;
                     let pins = self.pin_ctx(i);
                     ui.horizontal(|ui| {
-                        ui.label("Pin");
+                        let lbl = ui.label("Pin");
+                        help::hover_prop(lbl, &n, "Pin");
                         crate::selector::gpio_pin_picker(ui, ("gpio_in_pin", i), &mut pin, &[], &pins);
                     });
                     if pin != cur {
@@ -438,7 +442,8 @@ impl App {
                     let mut ch = cur;
                     let pins = self.pin_ctx(i);
                     ui.horizontal(|ui| {
-                        ui.label("Aux-ADC channel");
+                        let lbl = ui.label("Aux-ADC channel");
+                        help::hover_ui(lbl, "Aux-ADC channel");
                         crate::selector::aux_channel_picker(ui, ("aux_in_ch", i), &mut ch, &pins);
                     });
                     if ch != cur {
@@ -476,52 +481,19 @@ impl App {
                     // First-order filter editor (writes params live).
                     self.fo_editor(ui, i);
                     ui.separator();
-                    ui.collapsing("Advanced (raw coefficients)", |ui| {
-                        let pnames = catalog::params(&n).unwrap_or_default();
-                        for (k, v) in self.nodes[i].params.iter_mut().enumerate() {
-                            let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
-                            ui.add(
-                                egui::DragValue::new(v)
-                                    .update_while_editing(false)
-                                    .speed(0.001)
-                                    .prefix(format!("{lbl}: ")),
-                            );
-                        }
-                    });
+                    advanced_raw_coeffs(ui, &n, &mut self.nodes[i].params);
                 }
                 // Crossover cells get a graphical filter-response editor.
                 else if self.nodes[i].xover.is_some() {
                     self.crossover_editor(ui, i);
                     ui.separator();
-                    ui.collapsing("Advanced (raw coefficients)", |ui| {
-                        let pnames = catalog::params(&n).unwrap_or_default();
-                        for (k, v) in self.nodes[i].params.iter_mut().enumerate() {
-                            let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
-                            ui.add(
-                                egui::DragValue::new(v)
-                                    .update_while_editing(false)
-                                    .speed(0.001)
-                                    .prefix(format!("{lbl}: ")),
-                            );
-                        }
-                    });
+                    advanced_raw_coeffs(ui, &n, &mut self.nodes[i].params);
                 } else if self.nodes[i].eq.is_some() {
                     // EQ-family cells get a graphical parametric-EQ editor that writes
                     // its biquads straight into `params` (compiles live).
                     self.eq_editor(ui, i);
                     ui.separator();
-                    ui.collapsing("Advanced (raw coefficients)", |ui| {
-                        let pnames = catalog::params(&n).unwrap_or_default();
-                        for (k, v) in self.nodes[i].params.iter_mut().enumerate() {
-                            let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
-                            ui.add(
-                                egui::DragValue::new(v)
-                                    .update_while_editing(false)
-                                    .speed(0.001)
-                                    .prefix(format!("{lbl}: ")),
-                            );
-                        }
-                    });
+                    advanced_raw_coeffs(ui, &n, &mut self.nodes[i].params);
                 } else if is_index_mux(&n) && n != "DCinputmuxAlgSlew" {
                     // A Mux's settings are its inputs + selector (above); the cell it compiles to
                     // gets its parameters from them.
@@ -559,18 +531,18 @@ impl App {
         ui.horizontal(|ui| {
             let unit = if count == 1 { unit.trim_end_matches('s') } else { unit };
             ui.label(egui::RichText::new(format!("{count} {unit}")).strong());
-            if ui
-                .add_enabled(cur < hi, egui::Button::new("+ Add"))
-                .on_hover_text(format!("Add one ({lo} … {hi} units)"))
-                .clicked()
-            {
+            let add = ui.add_enabled(cur < hi, egui::Button::new("+ Add"));
+            let add = help::hover_ui_en(add, "Add unit", Some(&format!("Add one ({lo} … {hi} units)")));
+            if add.clicked() {
                 self.apply_repeat(i, cur + 1);
             }
-            if ui
-                .add_enabled(cur > lo, egui::Button::new("- Remove"))
-                .on_hover_text("Remove the last (drops any wires attached to it)")
-                .clicked()
-            {
+            let rm = ui.add_enabled(cur > lo, egui::Button::new("- Remove"));
+            let rm = help::hover_ui_en(
+                rm,
+                "Remove unit",
+                Some("Remove the last (drops any wires attached to it)"),
+            );
+            if rm.clicked() {
                 self.apply_repeat(i, cur.saturating_sub(1));
             }
         });
@@ -665,7 +637,8 @@ impl App {
                             (_, true, false) => unit_name(j),
                             _ => c.label.clone(),
                         };
-                        ui.add(egui::Label::new(egui::RichText::new(caption).small()).truncate());
+                        let lbl = ui.add(egui::Label::new(egui::RichText::new(caption).small()).truncate());
+                        help::hover_prop(lbl, class, &c.label);
                         changed |= vertical_gain_fader(ui, v, c.min, c.max);
                         // Typed values may go past the fader up to what the coeff holds.
                         changed |= ui
@@ -700,8 +673,9 @@ impl App {
                 (Some(n), false) => n.clone(),
                 (None, false) => String::new(),
             };
-            if !hover.is_empty() {
-                lbl.on_hover_text(hover);
+            if !is_delay {
+                let hover = (!hover.is_empty()).then_some(hover.as_str());
+                help::hover_prop_en(lbl, class, &c.label, hover);
             }
             let v = &mut values[layout.value_index(k, j)];
             let ch = if is_delay {
@@ -715,26 +689,28 @@ impl App {
                 ui.horizontal(|ui| {
                     let mut samples = *v * per;
                     let r = delay_value(ui, &mut samples, c.hard_min * per, max, unit.get(), integer);
-                    let r = match &c.note {
-                        Some(n) => r.on_hover_text(n),
-                        None => r,
-                    };
+                    let r = help::hover_prop_en(r, class, &c.label, c.note.as_deref());
                     if r.changed() && per > 0.0 {
                         *v = samples / per;
                     }
                     delay_alt_label(ui, *v * per, unit.get());
                     if zero_is_stale && c.kind == params::Kind::DelaySamples && v.round() <= 0.0 {
-                        ui.colored_label(ui.visuals().warn_fg_color, "⚠").on_hover_text(
-                            "While keeping SigmaStudio's parameter addresses, a delay of 0 isn't a \
-                             pass-through: it plays stale samples. Untick that (Tools ▸ Compiler; 0 \
-                             then becomes a plain wire) or use a delay of at least 1 sample.",
+                        let warn = ui.colored_label(ui.visuals().warn_fg_color, "⚠");
+                        help::hover_ui_en(
+                            warn,
+                            "Zero delay warning",
+                            Some(
+                                "While keeping SigmaStudio's parameter addresses, a delay of 0 isn't a \
+                                 pass-through: it plays stale samples. Untick that (Tools ▸ Compiler; 0 \
+                                 then becomes a plain wire) or use a delay of at least 1 sample.",
+                            ),
                         );
                     }
                     r.changed()
                 })
                 .inner
             } else {
-                control_widget(ui, c, v)
+                control_widget(ui, class, c, v)
             };
             ui.end_row();
             ch
@@ -755,7 +731,8 @@ impl App {
                 if per.is_empty() {
                     continue;
                 }
-                egui::CollapsingHeader::new(unit_name(j))
+                let name = unit_name(j);
+                let hdr = egui::CollapsingHeader::new(&name)
                     .id_salt(("cell_unit", id, j))
                     .default_open(j < 4)
                     .show(ui, |ui| {
@@ -768,6 +745,7 @@ impl App {
                             },
                         );
                     });
+                help::hover_ui(hdr.header_response, &name);
             }
         }
         if unit.get() != self.delay_unit {
@@ -791,7 +769,7 @@ impl App {
         };
         let per_channel = if channels > 1 { " per channel" } else { "" };
         ui.add_space(4.0);
-        ui.label(
+        let summary = ui.label(
             egui::RichText::new(format!(
                 "Reserves {}{per_channel}: {} of the {} samples of memory.",
                 shown(reserve),
@@ -800,13 +778,17 @@ impl App {
             ))
             .weak()
             .small(),
-        )
-        .on_hover_text(
-            "The delay line grows with the Delay. The ADAU1701 has memory for 2048 samples, shared \
-             by the whole design; a compile error says when it no longer fits.",
+        );
+        help::hover_ui_en(
+            summary,
+            "Delay reserve",
+            Some(
+                "The delay line grows with the Delay. The ADAU1701 has memory for 2048 samples, shared \
+                 by the whole design; a compile error says when it no longer fits.",
+            ),
         );
         let mut changed = false;
-        egui::CollapsingHeader::new("Reserve more (live tuning)")
+        let hdr = egui::CollapsingHeader::new("Reserve more (live tuning)")
             .id_salt(("delay_reserve", node.id))
             .default_open(node.max_delay.is_some_and(|n| n > node.longest_delay()))
             .show(ui, |ui| {
@@ -820,7 +802,8 @@ impl App {
                 );
                 let mut fixed = self.nodes[i].max_delay.is_some();
                 ui.horizontal(|ui| {
-                    changed |= ui.checkbox(&mut fixed, "Reserve up to").changed();
+                    let cb = ui.checkbox(&mut fixed, "Reserve up to");
+                    changed |= help::hover_ui(cb, "Reserve up to").changed();
                     let mut samples = f64::from(self.nodes[i].max_delay.unwrap_or(reserve));
                     let r = ui.add_enabled_ui(fixed, |ui| {
                         delay_value(ui, &mut samples, 1.0, sigma100::asm::DATA_RAM_SIZE as f64, unit, true)
@@ -834,6 +817,7 @@ impl App {
                     }
                 });
             });
+        help::hover_ui(hdr.header_response, "Reserve more (live tuning)");
         changed
     }
 
@@ -849,12 +833,16 @@ impl App {
             if delay_unit_label(ui, "Max delay", unit).double_clicked() {
                 self.set_delay_unit(unit.next());
             }
-            changed = delay_value(ui, &mut samples, 1.0, max, unit, true)
-                .on_hover_text(
+            let value = delay_value(ui, &mut samples, 1.0, max, unit, true);
+            changed = help::hover_ui_en(
+                value,
+                "Max delay",
+                Some(
                     "The longest delay, reserved for each channel; the Delay below is a fraction \
                      of it. The ADAU1701 has memory for 2048 samples in total.",
-                )
-                .changed();
+                ),
+            )
+            .changed();
             delay_alt_label(ui, samples, unit);
         });
         let samples = samples.round().clamp(1.0, max) as u32;
@@ -870,9 +858,11 @@ impl App {
     fn std_curve_editor(&mut self, ui: &mut egui::Ui, i: usize) -> bool {
         let Some(mut curve) = self.nodes[i].curve else { return false };
         let mut changed = false;
-        ui.label(egui::RichText::new("Compression curve").strong());
+        let title = ui.label(egui::RichText::new("Compression curve").strong());
+        help::hover_ui(title, "Compression curve");
         egui::Grid::new(("std_curve", self.nodes[i].id)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Threshold");
+            let lbl = ui.label("Threshold");
+            help::hover_ui(lbl, "Threshold");
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut curve.threshold_db)
@@ -883,7 +873,8 @@ impl App {
                 )
                 .changed();
             ui.end_row();
-            ui.label("Ratio").on_hover_text("Compression above the threshold (N:1); 100 ≈ limiter.");
+            let lbl = ui.label("Ratio");
+            help::hover_ui_en(lbl, "Ratio", Some("Compression above the threshold (N:1); 100 ≈ limiter."));
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut curve.ratio)
@@ -894,7 +885,8 @@ impl App {
                 )
                 .changed();
             ui.end_row();
-            ui.label("Expander ratio").on_hover_text("Expansion below the threshold (1:N); 1 = none.");
+            let lbl = ui.label("Expander ratio");
+            help::hover_ui_en(lbl, "Expander ratio", Some("Expansion below the threshold (1:N); 1 = none."));
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut curve.expander_ratio)
@@ -905,8 +897,12 @@ impl App {
                 )
                 .changed();
             ui.end_row();
-            ui.label("Knee")
-                .on_hover_text("Rounding of the corner at the threshold, % of the curve segments.");
+            let lbl = ui.label("Knee");
+            help::hover_ui_en(
+                lbl,
+                "Knee %",
+                Some("Rounding of the corner at the threshold, % of the curve segments."),
+            );
             changed |= ui
                 .add(
                     egui::DragValue::new(&mut curve.knee)
@@ -964,15 +960,19 @@ impl App {
         let id = self.nodes[i].id;
         let Some(mut curve) = self.nodes[i].gcurve.clone() else {
             // Documents saved before curves were editable: keep their raw table until asked.
-            ui.label(egui::RichText::new("Gain curve").strong());
+            let title = ui.label(egui::RichText::new("Gain curve").strong());
+            help::hover_ui(title, "Gain curve");
             let mut changed = false;
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("This curve is set in Advanced.").weak().small());
-                if ui
-                    .button("Edit as curve")
-                    .on_hover_text("Replace the table with a 1:1 curve (no gain change) and edit it here.")
-                    .clicked()
-                {
+                let lbl = ui.label(egui::RichText::new("This curve is set in Advanced.").weak().small());
+                help::hover_ui(lbl, "Gain curve in Advanced");
+                let btn = ui.button("Edit as curve");
+                let btn = help::hover_ui_en(
+                    btn,
+                    "Edit as curve",
+                    Some("Replace the table with a 1:1 curve (no gain change) and edit it here."),
+                );
+                if btn.clicked() {
                     self.nodes[i].gcurve = Some(GeneralCurve::default_for(family));
                     changed = true;
                 }
@@ -981,9 +981,14 @@ impl App {
         };
         let mut changed = false;
         let top = family.top_db();
-        ui.label(egui::RichText::new("Gain curve").strong()).on_hover_text(
-            "Output level vs input level. The detected level is compared against this curve; the \
-             gain applied is (output − input). A new cell starts at 1:1, i.e. no gain change.",
+        let title = ui.label(egui::RichText::new("Gain curve").strong());
+        help::hover_ui_en(
+            title,
+            "Gain curve",
+            Some(
+                "Output level vs input level. The detected level is compared against this curve; the \
+                 gain applied is (output − input). A new cell starts at 1:1, i.e. no gain change.",
+            ),
         );
         // ---- Threshold / Ratio / Knee: applied live; read back from a compressor-shaped curve ----
         let shape = curve.as_compressor(family);
@@ -998,13 +1003,22 @@ impl App {
         // breakpoints. The DSP only ever sees the resulting table.
         let mut bp = self.nodes[i].curve_breakpoints;
         ui.horizontal(|ui| {
-            ui.label("Mode");
-            ui.selectable_value(&mut bp, false, "Standard").on_hover_text(
-                "Threshold / ratio / knee. Switching here replaces a hand-drawn curve with the \
-                 equivalent threshold / ratio one.",
+            let lbl = ui.label("Mode");
+            help::hover_ui(lbl, "Mode");
+            let std = ui.selectable_value(&mut bp, false, "Standard");
+            help::hover_ui_en(
+                std,
+                "Standard",
+                Some(
+                    "Threshold / ratio / knee. Switching here replaces a hand-drawn curve with the \
+                     equivalent threshold / ratio one.",
+                ),
             );
-            ui.selectable_value(&mut bp, true, "Breakpoints").on_hover_text(
-                "Draw the curve point by point (drag the points on the plot or edit the list).",
+            let bps = ui.selectable_value(&mut bp, true, "Breakpoints");
+            help::hover_ui_en(
+                bps,
+                "Breakpoints",
+                Some("Draw the curve point by point (drag the points on the plot or edit the list)."),
             );
         });
         if bp != self.nodes[i].curve_breakpoints {
@@ -1017,7 +1031,8 @@ impl App {
         egui::Grid::new(("gcurve_tr_grid", id)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
             let (mut th_changed, mut ra_changed) = (false, false);
             if !bp {
-                ui.label("Threshold").on_hover_text("Level above which the gain is reduced.");
+                let lbl = ui.label("Threshold");
+                help::hover_ui_en(lbl, "Threshold", Some("Level above which the gain is reduced."));
                 th_changed = ui
                     .add(
                         egui::DragValue::new(&mut t)
@@ -1028,7 +1043,12 @@ impl App {
                     )
                     .changed();
                 ui.end_row();
-                ui.label("Ratio").on_hover_text("Compression above the threshold (N:1); 100:1 is a limiter.");
+                let lbl = ui.label("Ratio");
+                help::hover_ui_en(
+                    lbl,
+                    "Ratio",
+                    Some("Compression above the threshold (N:1); 100:1 is a limiter."),
+                );
                 ra_changed = ui
                     .add(
                         egui::DragValue::new(&mut r)
@@ -1040,10 +1060,13 @@ impl App {
                     .changed();
                 ui.end_row();
             }
-            ui.label("Knee").on_hover_text("Soft rounds the curve's corners; Hard keeps them sharp.");
+            let lbl = ui.label("Knee");
+            help::hover_ui_en(lbl, "Knee", Some("Soft rounds the curve's corners; Hard keeps them sharp."));
             ui.horizontal(|ui| {
-                changed |= ui.radio_value(&mut curve.soft_knee, false, "Hard").changed();
-                changed |= ui.radio_value(&mut curve.soft_knee, true, "Soft").changed();
+                let hard = ui.radio_value(&mut curve.soft_knee, false, "Hard");
+                changed |= help::hover_ui(hard, "Hard").changed();
+                let soft = ui.radio_value(&mut curve.soft_knee, true, "Soft");
+                changed |= help::hover_ui(soft, "Soft").changed();
             });
             ui.end_row();
             if th_changed || ra_changed {
@@ -1053,7 +1076,8 @@ impl App {
         });
         ui.ctx().data_mut(|d| d.insert_temp(mem_id, (t, r)));
         ui.horizontal(|ui| {
-            if ui.small_button("Reset 1:1").on_hover_text("Back to 1:1: no gain change.").clicked() {
+            let btn = ui.small_button("Reset 1:1");
+            if help::hover_ui_en(btn, "Reset 1:1", Some("Back to 1:1: no gain change.")).clicked() {
                 curve = GeneralCurve::default_for(family);
                 changed = true;
             }
@@ -1075,7 +1099,7 @@ impl App {
             None => sigma100::support::coeff_names(class, self.nodes[i].repeat),
         };
         let roles = layout.as_ref().map(|l| l.roles()).unwrap_or_default();
-        egui::CollapsingHeader::new("Advanced (raw coefficients)")
+        let hdr = egui::CollapsingHeader::new("Advanced (raw coefficients)")
             .id_salt(("raw_params", self.nodes[i].id))
             .default_open(false)
             .show(ui, |ui| {
@@ -1094,29 +1118,45 @@ impl App {
                     let role = roles.get(p).copied().unwrap_or(params::ParamRole::Raw);
                     ui.horizontal(|ui| match role {
                         params::ParamRole::Control(_) | params::ParamRole::Computed => {
-                            ui.label(
+                            let l = ui.label(
                                 egui::RichText::new(format!("{label}: {v:.6}")).monospace().small().weak(),
-                            )
-                            .on_hover_text(
-                                if matches!(role, params::ParamRole::Computed) {
-                                    "Computed from the controls"
-                                } else {
-                                    "Set by its control above"
-                                },
                             );
+                            let tip = if matches!(role, params::ParamRole::Computed) {
+                                "Computed from the controls"
+                            } else {
+                                "Set by its control above"
+                            };
+                            help::hover_ui_en(l, tip, Some(tip));
                         }
                         _ => {
-                            ui.add(
+                            let r = ui.add(
                                 egui::DragValue::new(v)
                                     .update_while_editing(false)
                                     .speed(0.001)
                                     .prefix(format!("{label}: ")),
                             );
+                            help::hover_ui(r, "Raw coefficient");
                         }
                     });
                 }
             });
+        help::hover_ui(hdr.header_response, "Advanced (raw coefficients)");
     }
+}
+
+/// The "Advanced (raw coefficients)" collapsible of the graphical editors: one editable DragValue
+/// per coefficient, named as in the catalog.
+fn advanced_raw_coeffs(ui: &mut egui::Ui, class: &str, params: &mut [f64]) {
+    let adv = ui.collapsing("Advanced (raw coefficients)", |ui| {
+        let pnames = catalog::params(class).unwrap_or_default();
+        for (k, v) in params.iter_mut().enumerate() {
+            let lbl = pnames.get(k).map(|s| s.as_str()).unwrap_or("param");
+            ui.add(
+                egui::DragValue::new(v).update_while_editing(false).speed(0.001).prefix(format!("{lbl}: ")),
+            );
+        }
+    });
+    help::hover_ui(adv.header_response, "Advanced (raw coefficients)");
 }
 
 /// Whether `class`'s delay line is sized from its Delay control (a whole number of samples). The
@@ -1192,9 +1232,10 @@ impl DelayUnit {
 /// The label of a delay field, underlined: a double-click switches the unit (see
 /// [`DelayUnit::next`]).
 pub(crate) fn delay_unit_label(ui: &mut egui::Ui, label: &str, unit: DelayUnit) -> egui::Response {
-    ui.add(egui::Button::new(egui::RichText::new(label).underline()).frame_when_inactive(false))
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("Double-click to show in {}", unit.next().suffix()))
+    let r = ui
+        .add(egui::Button::new(egui::RichText::new(label).underline()).frame_when_inactive(false))
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    help::hover_ui_en(r, "Delay unit", Some(&format!("Double-click to show in {}", unit.next().suffix())))
 }
 
 /// A delay of `samples` (in `min..=max` samples) edited in `unit`; a whole number of samples when
@@ -1236,7 +1277,7 @@ pub(crate) fn delay_alt_label(ui: &mut egui::Ui, samples: f64, unit: DelayUnit) 
 }
 
 /// The widget for one schema control, by kind. Returns true when the value changed.
-pub(crate) fn control_widget(ui: &mut egui::Ui, c: &params::Control, v: &mut f64) -> bool {
+pub(crate) fn control_widget(ui: &mut egui::Ui, class: &str, c: &params::Control, v: &mut f64) -> bool {
     use params::Kind as K;
     let unit = c.unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
     let before = *v;
@@ -1275,10 +1316,7 @@ pub(crate) fn control_widget(ui: &mut egui::Ui, c: &params::Control, v: &mut f64
                 .suffix(unit),
         ),
     };
-    let resp = match &c.note {
-        Some(n) => resp.on_hover_text(n),
-        None => resp,
-    };
+    let resp = help::hover_prop_en(resp, class, &c.label, c.note.as_deref());
     *v = v.clamp(c.hard_min, c.hard_max);
     if c.kind.is_integer() {
         *v = v.round();
@@ -1354,7 +1392,8 @@ impl App {
             );
         };
         let caption = |ui: &mut egui::Ui, s: &str| {
-            ui.label(egui::RichText::new(s).small().weak());
+            let r = ui.label(egui::RichText::new(s).small().weak());
+            help::hover_ui(r, s);
         };
         ui.horizontal(|ui| {
             caption(ui, "Link Enable");
@@ -1363,12 +1402,16 @@ impl App {
             } else {
                 ("Low-High", "Tie the low and high corners together.")
             };
-            let mut relink = ui.checkbox(&mut edited.link_low, low_label).on_hover_text(low_tip).changed();
+            let cb = ui.checkbox(&mut edited.link_low, low_label);
+            let mut relink = help::hover_ui_en(cb, low_label, Some(low_tip)).changed();
             if three {
-                relink |= ui
-                    .checkbox(&mut edited.link_high, "Mid-High")
-                    .on_hover_text("Tie the high band's corner to the mid band's low-pass edge.")
-                    .changed();
+                let cb = ui.checkbox(&mut edited.link_high, "Mid-High");
+                relink |= help::hover_ui_en(
+                    cb,
+                    "Mid-High",
+                    Some("Tie the high band's corner to the mid band's low-pass edge."),
+                )
+                .changed();
             }
             if relink {
                 edited.sync_links();
@@ -1396,7 +1439,8 @@ impl App {
                         "Low Pass"
                     };
                     let col = xo_band_color(bi, nb);
-                    ui.label(egui::RichText::new(title).color(col).strong().small());
+                    let hlbl = ui.label(egui::RichText::new(title).color(col).strong().small());
+                    help::hover_ui(hlbl, title);
                     if is_mid {
                         caption(ui, "High-pass edge");
                         freq(ui, &mut edited, XoCorner::MidLow);
@@ -1414,13 +1458,18 @@ impl App {
                         caption(ui, "Gain");
                         gain(ui, &mut edited.xo.high_gain_db);
                         ui.horizontal(|ui| {
-                            ui.add_enabled(three, egui::Checkbox::new(&mut edited.xo.high_invert, "Invert"))
-                                .on_disabled_hover_text(
-                                    "A 2-way crossover can only invert its low band. Use a 3-way \
-                                 crossover, or an inverter after this output.",
-                                );
+                            let en = "A 2-way crossover can only invert its low band. Use a 3-way \
+                                      crossover, or an inverter after this output.";
+                            let cb = ui
+                                .add_enabled(three, egui::Checkbox::new(&mut edited.xo.high_invert, "Invert"))
+                                .on_disabled_hover_text(help::with_fr_enabled(
+                                    en,
+                                    help::fr_ui("Invert high 2-way"),
+                                ));
+                            help::hover_ui(cb, "Invert");
                             if !three {
-                                ui.label(egui::RichText::new("(not on 2-way)").weak().small());
+                                let l = ui.label(egui::RichText::new("(not on 2-way)").weak().small());
+                                help::hover_ui(l, "not on 2-way");
                             }
                         });
                     } else {
@@ -1430,7 +1479,8 @@ impl App {
                         type_combo(ui, "low", &mut edited.xo.low.ty);
                         caption(ui, "Gain");
                         gain(ui, &mut edited.xo.low_gain_db);
-                        ui.checkbox(&mut edited.xo.low_invert, "Invert");
+                        let cb = ui.checkbox(&mut edited.xo.low_invert, "Invert");
+                        help::hover_ui(cb, "Invert");
                     }
                 }
             });
@@ -1632,7 +1682,8 @@ impl App {
         // ---- controls ----
         let design = self.nodes[i].fo.as_ref().unwrap().clone();
         let mut edited = design.clone();
-        ui.label(egui::RichText::new("Filter Type").small().weak());
+        let lbl = ui.label(egui::RichText::new("Filter Type").small().weak());
+        help::hover_ui(lbl, "First-order filter type");
         // NORMAL font for the combo text (do NOT use .small()).
         egui::ComboBox::from_id_salt(("fo_ft", self.nodes[i].id))
             .selected_text(fo_label(edited.kind))
@@ -1642,7 +1693,8 @@ impl App {
                 }
             });
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Frequency").small().weak());
+            let lbl = ui.label(egui::RichText::new("Frequency").small().weak());
+            help::hover_ui(lbl, "Filter frequency");
             ui.add(
                 egui::DragValue::new(&mut edited.freq_hz)
                     .update_while_editing(false)
@@ -1652,7 +1704,8 @@ impl App {
             );
         });
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Gain").small().weak());
+            let lbl = ui.label(egui::RichText::new("Gain").small().weak());
+            help::hover_ui(lbl, "Filter gain");
             ui.add_enabled(
                 fo_uses_gain(edited.kind),
                 egui::DragValue::new(&mut edited.gain_db)
@@ -1686,8 +1739,9 @@ impl App {
         let curve_col = Color32::from_rgb(255, 150, 90); // characteristic
         let unity_col = Color32::from_gray(110); // 1:1 reference line
 
-        ui.label(egui::RichText::new("Limiter with Indicator").strong());
-        ui.label(
+        let title = ui.label(egui::RichText::new("Limiter with Indicator").strong());
+        help::hover_ui(title, "Limiter with Indicator");
+        let info = ui.label(
             egui::RichText::new(
                 "Threshold, RMS TC and Decay set the limiter; its curve above the threshold is fixed \
                  (Ratio only shapes the plot).",
@@ -1695,6 +1749,7 @@ impl App {
             .weak()
             .small(),
         );
+        help::hover_ui(info, "Limiter info");
 
         // Live readback: the limiter's Ratio + Active-Flag indicator pins (output ordinals 2 & 3),
         // polled from the running DSP when Meters is on. Shows a bar + number / lit flag.
@@ -1703,7 +1758,8 @@ impl App {
             let ratio = self.meter_vals.get(&(cell, 2)).copied();
             let active = self.meter_vals.get(&(cell, 3)).copied();
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Live:").small().strong());
+                let live = ui.label(egui::RichText::new("Live:").small().strong());
+                help::hover_ui(live, "Live:");
                 match ratio {
                     Some(v) => {
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(80.0, 12.0), Sense::hover());
@@ -1729,13 +1785,13 @@ impl App {
                     5.0,
                     if on { Color32::from_rgb(230, 90, 70) } else { Color32::from_gray(70) },
                 );
-                ui.label(
-                    egui::RichText::new(if on { "limiting" } else { "active flag" }).small().color(if on {
-                        Color32::from_rgb(255, 150, 120)
-                    } else {
-                        Color32::from_gray(130)
-                    }),
-                );
+                let flag_key = if on { "limiting" } else { "active flag" };
+                let flag = ui.label(egui::RichText::new(flag_key).small().color(if on {
+                    Color32::from_rgb(255, 150, 120)
+                } else {
+                    Color32::from_gray(130)
+                }));
+                help::hover_ui(flag, flag_key);
             });
         }
 
@@ -1885,19 +1941,29 @@ impl App {
         let values = &mut self.nodes[i].controls;
         egui::Grid::new(("lim_ctrls", id)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
             for (k, c) in ctrls.iter().enumerate() {
-                ui.label(&c.label);
-                changed |= control_widget(ui, c, &mut values[k]);
+                let lbl = ui.label(&c.label);
+                help::hover_prop(lbl, "limiterAlg", &c.label);
+                changed |= control_widget(ui, "limiterAlg", c, &mut values[k]);
                 ui.end_row();
             }
-            ui.label("Ratio (plot)");
-            ui.add(
+            let lbl = ui.label("Ratio (plot)");
+            help::hover_ui_en(
+                lbl,
+                "Ratio (plot)",
+                Some("Display only: shapes the plotted knee; the limiter's own curve is fixed."),
+            );
+            let r = ui.add(
                 egui::DragValue::new(&mut ratio)
                     .update_while_editing(false)
                     .speed(0.1)
                     .range(1.0..=100.0)
                     .suffix(" :1"),
-            )
-            .on_hover_text("Display only: shapes the plotted knee; the limiter's own curve is fixed.");
+            );
+            help::hover_ui_en(
+                r,
+                "Ratio (plot)",
+                Some("Display only: shapes the plotted knee; the limiter's own curve is fixed."),
+            );
             ui.end_row();
         });
         if changed {
@@ -1922,12 +1988,14 @@ impl App {
 
         // ---- Add / Remove band ----
         ui.horizontal(|ui| {
-            if ui.button("+ Add band").clicked() {
+            let add = ui.button("+ Add band");
+            if help::hover_ui(add, "Add band").clicked() {
                 let d = self.nodes[i].mbeq.as_mut().unwrap();
                 d.bands.push(EqBand::new(EqType::Peaking, 1000.0, 0.0));
             }
             let nb_now = self.nodes[i].mbeq.as_ref().unwrap().bands.len();
-            if ui.add_enabled(nb_now > 1, egui::Button::new("- Remove last band")).clicked() {
+            let rm = ui.add_enabled(nb_now > 1, egui::Button::new("- Remove last band"));
+            if help::hover_ui(rm, "Remove band").clicked() {
                 self.nodes[i].mbeq.as_mut().unwrap().bands.pop();
             }
             ui.label(egui::RichText::new(format!("{nb_now} band(s)")).weak().small());
@@ -2311,15 +2379,23 @@ pub(crate) fn band_grid<B>(
                 }
                 let col_w = ui.available_width();
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(header(bi)).color(eq_band_col(bi)).strong().small());
+                    let hlbl =
+                        ui.label(egui::RichText::new(header(bi)).color(eq_band_col(bi)).strong().small());
+                    help::hover_ui(hlbl, &header(bi));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if can_remove
-                            && ui.small_button("×").on_hover_text(format!("Delete {}", header(bi))).clicked()
-                        {
-                            removed = Some(bi);
+                        if can_remove {
+                            let del = ui.small_button("×");
+                            let del = help::hover_ui_en(
+                                del,
+                                "Delete band",
+                                Some(&format!("Delete {}", header(bi))),
+                            );
+                            if del.clicked() {
+                                removed = Some(bi);
+                            }
                         }
-                        ui.toggle_value(bypass(band), egui::RichText::new("Bypass").small())
-                            .on_hover_text("Pass this band through unchanged");
+                        let bp_btn = ui.toggle_value(bypass(band), egui::RichText::new("Bypass").small());
+                        help::hover_ui_en(bp_btn, "Bypass", Some("Pass this band through unchanged"));
                     });
                 });
                 let on = !*bypass(band);
@@ -2336,7 +2412,8 @@ pub(crate) fn band_grid<B>(
 /// ("Q" / "Slope" / "Bandwidth (oct)") is a link-style toggle where the type has an alternative
 /// parameterisation: double-click switches it, converting the value so the response is unchanged.
 fn eq_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut EqBand, col_w: f32) {
-    ui.label(egui::RichText::new("Filter Type").small().weak());
+    let lbl = ui.label(egui::RichText::new("Filter Type").small().weak());
+    help::hover_ui(lbl, "EQ filter type");
     // NORMAL font for the combo text (do NOT use .small() — it made the dropdown tiny in a prior bug).
     // Low/high-pass designs share one dropdown entry; their algorithm is picked separately. Only the
     // fields the chosen type uses are shown.
@@ -2348,7 +2425,8 @@ fn eq_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut EqBa
         }
     });
     if family.has_algo() {
-        ui.label(egui::RichText::new("Algorithm").small().weak());
+        let lbl = ui.label(egui::RichText::new("Algorithm").small().weak());
+        help::hover_ui(lbl, "Algorithm");
         egui::ComboBox::from_id_salt((salt, "algo")).selected_text(algo.label()).width(col_w - 12.0).show_ui(
             ui,
             |ui| {
@@ -2359,7 +2437,8 @@ fn eq_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut EqBa
         );
     }
     band.set_kind(family.with_algo(algo));
-    ui.label(egui::RichText::new("Frequency").small().weak());
+    let lbl = ui.label(egui::RichText::new("Frequency").small().weak());
+    help::hover_ui(lbl, "Band frequency");
     ui.add(
         egui::DragValue::new(&mut band.freq_hz)
             .update_while_editing(false)
@@ -2368,7 +2447,8 @@ fn eq_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut EqBa
             .suffix(" Hz"),
     );
     if eq_uses_gain(band.kind) {
-        ui.label(egui::RichText::new("Boost").small().weak()).on_hover_text("Bell / shelf amount");
+        let lbl = ui.label(egui::RichText::new("Boost").small().weak());
+        help::hover_ui_en(lbl, "Boost", Some("Bell / shelf amount"));
         ui.add(
             egui::DragValue::new(&mut band.gain_db)
                 .update_while_editing(false)
@@ -2385,21 +2465,26 @@ fn eq_band_controls(ui: &mut egui::Ui, salt: (&str, u32, usize), band: &mut EqBa
                         egui::Button::new(egui::RichText::new(mode.label()).small().underline())
                             .frame_when_inactive(false),
                     )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(format!("Double-click to switch to {}", alt.label()));
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = help::hover_ui_en(
+                    resp,
+                    "Width",
+                    Some(&format!("Double-click to switch to {}", alt.label())),
+                );
                 if resp.double_clicked() && !band.toggle_width() {
-                    resp.on_hover_text(format!("No {} equivalent at this boost", alt.label()));
+                    let _ = resp.on_hover_text(format!("No {} equivalent at this boost", alt.label()));
                 }
             }
             None => {
-                ui.label(egui::RichText::new(mode.label()).small().weak());
+                let l = ui.label(egui::RichText::new(mode.label()).small().weak());
+                help::hover_ui(l, "Width");
             }
         }
         let range = band.width_range();
         ui.add(egui::DragValue::new(&mut band.q).update_while_editing(false).speed(0.01).range(range));
     }
-    ui.label(egui::RichText::new("Gain").small().weak())
-        .on_hover_text("Flat level applied to the whole band");
+    let lbl = ui.label(egui::RichText::new("Gain").small().weak());
+    help::hover_ui_en(lbl, "Band gain", Some("Flat level applied to the whole band"));
     ui.add(
         egui::DragValue::new(&mut band.level_db)
             .update_while_editing(false)
@@ -2533,9 +2618,10 @@ pub(crate) fn curve_plot_editor(
     }
     // ---- breakpoint list ----
     if bp {
-        egui::CollapsingHeader::new("Breakpoints").id_salt(("gcurve_points", id)).default_open(true).show(
-            ui,
-            |ui| {
+        let hdr = egui::CollapsingHeader::new("Breakpoints")
+            .id_salt(("gcurve_points", id))
+            .default_open(true)
+            .show(ui, |ui| {
                 let n = curve.points.len();
                 let mut remove = None;
                 egui::Grid::new(("gcurve_grid", id)).num_columns(3).spacing([8.0, 4.0]).show(ui, |ui| {
@@ -2568,8 +2654,11 @@ pub(crate) fn curve_plot_editor(
                                     .suffix(" dB"),
                             )
                             .changed();
-                        if k > 0 && k < n - 1 && n > 3 && ui.small_button("Remove").clicked() {
-                            remove = Some(k);
+                        if k > 0 && k < n - 1 && n > 3 {
+                            let rm = ui.small_button("Remove");
+                            if help::hover_ui(rm, "Remove").clicked() {
+                                remove = Some(k);
+                            }
                         }
                         ui.end_row();
                         curve.points[k] = (x as f32, y as f32);
@@ -2579,7 +2668,8 @@ pub(crate) fn curve_plot_editor(
                     curve.points.remove(k);
                     changed = true;
                 }
-                if ui.button("Add point").on_hover_text("Split the widest segment").clicked() {
+                let add = ui.button("Add point");
+                if help::hover_ui_en(add, "Add point", Some("Split the widest segment")).clicked() {
                     if let Some(k) = (0..n - 1).max_by(|&a, &b| {
                         (curve.points[a + 1].0 - curve.points[a].0)
                             .total_cmp(&(curve.points[b + 1].0 - curve.points[b].0))
@@ -2589,8 +2679,8 @@ pub(crate) fn curve_plot_editor(
                         changed = true;
                     }
                 }
-            },
-        );
+            });
+        help::hover_ui(hdr.header_response, "Breakpoints list");
     }
     changed
 }
@@ -2766,11 +2856,12 @@ impl App {
         let mut show = self.show_phase;
         ui.horizontal(|ui| {
             if let Some(t) = title {
-                ui.label(egui::RichText::new(t).strong());
+                let lbl = ui.label(egui::RichText::new(t).strong());
+                help::hover_ui(lbl, t);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.checkbox(&mut show, "Show phase")
-                    .on_hover_text("Show the phase of the response under the plot.");
+                let cb = ui.checkbox(&mut show, "Show phase");
+                help::hover_ui_en(cb, "Show phase", Some("Show the phase of the response under the plot."));
             });
         });
         if show != self.show_phase {

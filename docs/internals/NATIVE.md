@@ -849,7 +849,11 @@ covers in `REPLACES`.
 | `Native.GpioIn` | `pins` (1..=12 of MP0..=11, distinct) S, `output` (`Levels` / `Code`) S, `bit` (0..=27) T; `map` (code, ≤ 3 pins: form S, cases T) | `high` (levels) or `weight_mp{p}` (code); map: `base` (additive) or `case_{j}` (table) | `GPIOInput` | A |
 | `Native.GpioOut` | `pin` (MP0..=11) S, `compare` S, `threshold` T | `threshold` (compare) | none | C, hardware-unverified |
 
-- **Aux ADC**: plain, `AuxADCInput`'s code (word for word). **Log taper**: 17-point table
+- **Aux ADC**: plain, `AuxADCInput`'s code (word for word). The editor tracks its pin like the
+  SigmaStudio `AuxADCInput` cell's: the channel picker names the channel's MP pin and its role,
+  picking a channel sets that pin to Aux ADC and enables the control ADC, and the block is flagged
+  (and noted after a compile) when the hardware configuration sets the pin otherwise.
+  **Log taper**: 17-point table
   `10^(−range·(1 − x)/20)` (0 at x = 0; `taper_17` repeats `taper_16` so a reading of exactly 1.0
   stays in range), interpolated: segment `i = x >> 19` (`2_POW_M19`, loaded into `yreg`),
   fraction `16·(x & (2^19 − 1))` (`accum0_and_xreg` with the `mask` word), `t[i]·(1 − f) +

@@ -402,6 +402,20 @@ impl HardwareConfig {
         Self::default()
     }
 
+    /// The Wondom APM2 board's pot wiring — the app's default configuration: the baseline with
+    /// the four pot pins MP2, MP3, MP8 and MP9 switched to Aux-ADC inputs (`0x0820 = 0x44FF44`,
+    /// `0x0821 = 0x00FF00`), the DACs powered (`0x0822 = 0x0000`) and the control ADC enabled
+    /// (`0x0824 = 0x8000`). The board's AUX_ADC0..3 channels read MP9, MP2, MP3, MP8; the serial pins
+    /// (MP0/1/4/5) and the GPIO inputs (MP6/7/10/11) stay as in the baseline.
+    pub fn apm2() -> Self {
+        let mut hw = Self::default();
+        for pin in [9, 2, 3, 8] {
+            hw.set_mp_pin(pin, MpConfig { func: MpFunction::AuxAdc, invert: false });
+        }
+        hw.set_control_adc_enabled(true);
+        hw
+    }
+
     /// A copy with register emission toggled (RAM-only when `false` — the historical boot image).
     pub fn with_emit_registers(mut self, emit: bool) -> Self {
         self.emit_registers = emit;
@@ -934,6 +948,32 @@ mod tests {
         assert_eq!(hw.mp_pin(7), Some(MpConfig { func: MpFunction::GpioOutput, invert: true }));
         // MP7 = nibble 1 of 0x0821 = bits 4..7 = 1010 = 0xA → 0x0000A0.
         assert_eq!(hw.reg(0x0821), Some(0x0000A0));
+    }
+
+    #[test]
+    fn apm2_sets_the_pot_pins_to_aux_adc() {
+        let hw = HardwareConfig::apm2();
+        assert_eq!(hw.reg(0x0820), Some(0x44FF44), "MP2/MP3 aux ADC, MP0/1/4/5 serial");
+        assert_eq!(hw.reg(0x0821), Some(0x00FF00), "MP8/MP9 aux ADC, MP6/7/10/11 GPIO input");
+        assert_eq!(hw.reg(0x0822), Some(0x0000), "DACs powered");
+        assert_eq!(hw.reg(0x0824), Some(0x8000), "control ADC enabled");
+        for p in [2, 3, 8, 9] {
+            assert_eq!(hw.mp_pin(p), Some(MpConfig { func: MpFunction::AuxAdc, invert: false }), "MP{p}");
+        }
+        for p in [0, 1, 4, 5] {
+            let serial = MpConfig { func: MpFunction::SerialPort, invert: false };
+            assert_eq!(hw.mp_pin(p), Some(serial), "MP{p} serial");
+        }
+        for p in [6, 7, 10, 11] {
+            let gpio = MpConfig { func: MpFunction::GpioInputDebounced, invert: false };
+            assert_eq!(hw.mp_pin(p), Some(gpio), "MP{p} GPIO input");
+        }
+        // Every other register is SigmaStudio's baseline, untouched.
+        for r in HardwareConfig::baseline().all_regs() {
+            if !matches!(r.addr, 0x0820 | 0x0821) {
+                assert_eq!(hw.reg(r.addr), Some(r.value), "reg {:04X}", r.addr);
+            }
+        }
     }
 
     fn hex(s: &str) -> Vec<u8> {

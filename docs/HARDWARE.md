@@ -184,15 +184,21 @@ The top-bar **Hardware** button opens a pop-out window laid out like SigmaStudio
 | Serial Input | format (wired to the Input node), LRCLK / BCLK polarity |
 | DSP Core | sample rate |
 | Serial Output 1 | master, TDM, polarity, frame sync, MSB position, word length |
-| GPIO | MP0–MP11 function + invert |
+| GPIO | MP0–MP11 function + invert; **Wondom APM2 pots** (one-click board preset), **All GPIO-input pins to Aux ADC (+ enable)**, **All non-serial pins to Aux ADC (+ enable)** |
 | Control ADC | enable, input filter |
 | Interface / Raw registers (0x0800–0x0827) | current value, baseline, `*` if different |
 
 - **Friendly controls**: write through the same raw register the grid shows.
+- **Wondom APM2 pots**: sets the project's config to the APM2 board's pot wiring (the default
+  above) whatever it was; the emit-registers switch is kept.
 - **Saved**: in the project (`.adauproj`).
-- **User default**: `$XDG_CONFIG_HOME/adau-editor/hardware.txt` (next to `favorites.txt`; one
-  `reg.<ADDR>=<HEX>` line per modelled register plus `emit_registers=`), else the baseline. File ▸
-  New, the examples and startup begin from it.
+- **User default**: `$XDG_CONFIG_HOME/adau-editor/hardware.txt` (next to `favorites.txt`; a
+  `version=2` line, one `reg.<ADDR>=<HEX>` line per modelled register and `emit_registers=`).
+  Without it — or with a file saved before the APM2 default, which has no `version=` line and is
+  ignored — the app starts from the Wondom APM2 board's setup (`HardwareConfig::apm2()`): the
+  baseline with MP2/MP3/MP8/MP9 as aux-ADC inputs (`0x0820 = 0x44FF44`, `0x0821 = 0x00FF00`), DACs
+  powered (`0x0822 = 0x0000`) and the control ADC enabled (`0x0824 = 0x8000`). File ▸ New, the
+  examples and startup begin from it.
   - **Set as default** writes it; **Reset to default** loads it into the project.
   - Opening, importing and undo never touch it.
 

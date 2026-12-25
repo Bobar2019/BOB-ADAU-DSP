@@ -313,7 +313,8 @@ fn eeprom_write_is_page_aligned_and_verified() {
     assert_eq!(read, image.len());
 }
 
-/// The EEPROM image ends with SigmaStudio's end message and is decodable for replay.
+/// The EEPROM image ends with SigmaStudio's end message, writes the full 1024-word program (NOPs
+/// after the used words) and is decodable for replay.
 #[test]
 fn eeprom_image_is_the_sigmastudio_layout() {
     let prog = program();
@@ -321,8 +322,11 @@ fn eeprom_image_is_the_sigmastudio_layout() {
     assert_eq!(*img.last().unwrap(), download::msg::END_WAIT_WRITEBACK);
     let blocks = download::decode_blocks(&img).unwrap();
     let progr = blocks.iter().find(|b| b.address == download::addr::PROGRAM_RAM).unwrap();
-    assert_eq!(progr.data.len(), prog.program_len() * 5, "program trimmed");
-    assert!(prog.program_len() < 1024);
+    let used = prog.program_len();
+    assert!(used < 1024);
+    assert_eq!(progr.data.len(), 1024 * 5, "full program");
+    assert_eq!(progr.data[..used * 5], prog.program_words_5b()[..used].concat()[..], "used program words");
+    assert!(progr.data[used * 5..].chunks(5).all(|w| w == [0, 0, 0, 0, 1]), "NOP padding");
 }
 
 /// A read-back that differs is an error naming the first differing offset (not "unverified").

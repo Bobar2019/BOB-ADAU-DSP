@@ -28,6 +28,14 @@ const DARK_MODE_KEY: &str = "ui.dark_mode";
 const UI_HELP_FR_KEY: &str = "ui.help_fr";
 const DELAY_UNIT_KEY: &str = "properties.delay_unit";
 const SHOW_PHASE_KEY: &str = "properties.show_phase";
+const WINDOW_SIZE_KEY: &str = "window.size";
+
+/// The main window's inner size (logical points) when none was saved yet.
+pub(crate) const DEFAULT_WINDOW_SIZE: [f32; 2] = [1200.0, 800.0];
+/// The smallest window the size memory allows (also the window's minimum inner size).
+pub(crate) const MIN_WINDOW_SIZE: [f32; 2] = [480.0, 320.0];
+/// The largest size saved: a corrupt or stale value can't ask for an absurd window.
+const MAX_WINDOW_SIZE: [f32; 2] = [16384.0, 16384.0];
 
 const DEVICE_TRANSPORT_KEY: &str = "device.transport";
 const DEVICE_EEPROM_SIZE_KEY: &str = "device.eeprom_size";
@@ -96,8 +104,8 @@ fn connection_from(get: impl Fn(&str) -> Option<String>) -> Connection {
 }
 
 /// The self-boot EEPROM: `device.eeprom_size` (bytes; 8 KB if unset), then
-/// `device.eeprom_page_size` and `device.eeprom_addr_bytes` (the usual ones for the size if unset
-/// or invalid).
+/// `device.eeprom_page_size` and `device.eeprom_addr_bytes` (the defaults for the size if unset or
+/// invalid).
 fn eeprom_from(get: &impl Fn(&str) -> Option<String>) -> EepromSetup {
     let size = get(DEVICE_EEPROM_SIZE_KEY)
         .and_then(|v| v.parse().ok())
@@ -183,6 +191,39 @@ pub(crate) fn load_delay_unit() -> DelayUnit {
 /// Whether the response plots show their phase panel (default: hidden).
 pub(crate) fn load_show_phase() -> bool {
     load_ui_flag(SHOW_PHASE_KEY)
+}
+
+/// The main window's inner size saved by the last run (`ui.txt` `window.size=WxH`, logical
+/// points), clamped to a usable range; [`DEFAULT_WINDOW_SIZE`] if unset or unreadable.
+pub(crate) fn load_window_size() -> [f32; 2] {
+    load_ui_value(WINDOW_SIZE_KEY).and_then(|v| window_size_from(&v)).unwrap_or(DEFAULT_WINDOW_SIZE)
+}
+
+/// Remember the main window's inner size for the next run: whole logical points, clamped.
+pub(crate) fn save_window_size(size: [f32; 2]) -> std::io::Result<()> {
+    let [w, h] = window_size_points(size);
+    save_ui_values(&[(WINDOW_SIZE_KEY, format!("{}x{}", w as i32, h as i32))])
+}
+
+/// `size`, rounded to whole logical points and clamped to the usable range (so what the window
+/// shows can be compared with what was saved). Non-finite components become the minimum.
+pub(crate) fn window_size_points(size: [f32; 2]) -> [f32; 2] {
+    let pt = |v: f32, lo: f32, hi: f32| -> f32 {
+        if v.is_finite() {
+            v.round().clamp(lo, hi)
+        } else {
+            lo
+        }
+    };
+    [pt(size[0], MIN_WINDOW_SIZE[0], MAX_WINDOW_SIZE[0]), pt(size[1], MIN_WINDOW_SIZE[1], MAX_WINDOW_SIZE[1])]
+}
+
+/// Parse a `window.size` value (`1500x950`, logical points); `None` if it isn't two numbers.
+fn window_size_from(text: &str) -> Option<[f32; 2]> {
+    let (w, h) = text.trim().split_once(['x', 'X'])?;
+    let w: f32 = w.trim().parse().ok()?;
+    let h: f32 = h.trim().parse().ok()?;
+    (w.is_finite() && h.is_finite()).then(|| window_size_points([w, h]))
 }
 
 /// Whether live tuning pushes coefficients through the DSP's safeload registers (default: yes; the
@@ -431,6 +472,35 @@ Native.Crossover
         ) {
             assert!(keys.contains(&k), "{k}");
         }
+    }
+
+    #[test]
+    fn window_size_round_trips_through_ui_prefs() {
+        let cfg = std::env::temp_dir().join(format!("adau-editor-test-winsize-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cfg);
+        TEST_CONFIG_DIR.with(|d| *d.borrow_mut() = Some(cfg.clone()));
+        // Unset: the default size.
+        assert_eq!(load_window_size(), DEFAULT_WINDOW_SIZE);
+        // Another preference already in ui.txt is kept.
+        let path = ui_prefs_path().unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "ui.dark_mode=1\n").unwrap();
+        save_window_size([1500.0, 950.0]).unwrap();
+        assert_eq!(load_window_size(), [1500.0, 950.0]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("ui.dark_mode=1") && text.contains("window.size=1500x950"), "{text}");
+        // Sub-pixel sizes are saved in whole points; out-of-range ones are clamped.
+        assert_eq!(window_size_points([1499.6, 949.4]), [1500.0, 949.0]);
+        assert_eq!(window_size_points([10.0, -5.0]), MIN_WINDOW_SIZE);
+        assert_eq!(window_size_from("abc"), None);
+        assert_eq!(window_size_from("1200x800"), Some([1200.0, 800.0]));
+        // The saved size is replaced, not duplicated.
+        save_window_size([1300.0, 700.0]).unwrap();
+        assert_eq!(load_window_size(), [1300.0, 700.0]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("window.size=").count(), 1, "{text}");
+        TEST_CONFIG_DIR.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(cfg);
     }
 
     #[test]

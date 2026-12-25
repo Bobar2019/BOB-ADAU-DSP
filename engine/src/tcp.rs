@@ -17,7 +17,7 @@
 //! address as SigmaStudio's I2C chip address (`0x68` for the ADAU1701 at 7-bit `0x34`); writes to
 //! the self-boot EEPROM's address (`0xA0`) carry the EEPROM's internal byte address in `addr`.
 
-use crate::compile::CompiledProgram;
+use crate::compile::{decode_capture_5_19, CompiledProgram, CAPTURE0_ADDR, CAPTURE_SETTLE};
 use crate::device::Transfer;
 use crate::download;
 use crate::hardware::HardwareConfig;
@@ -70,7 +70,8 @@ pub struct TcpConfig {
     pub chip_addr_eeprom: u8,
     /// Largest frame (header + data) sent in one write; SigmaStudio's default is 1500.
     pub buffer_size: usize,
-    /// EEPROM page size: one write frame never crosses a page boundary (24LCxx: 32 or 64).
+    /// EEPROM page size: one write frame never crosses a page boundary (24LCxx: 16 to 128).
+    /// Default 16, safe for every part; a bigger page is only faster and must match the chip.
     pub eeprom_page_size: usize,
     /// Pause after each EEPROM page write, for bridges that forward without waiting for the write
     /// cycle themselves. 0 by default (the bridge owns the I2C timing).
@@ -99,7 +100,7 @@ impl TcpConfig {
             chip_addr_dsp: 0x68,
             chip_addr_eeprom: 0xA0,
             buffer_size: 1500,
-            eeprom_page_size: 64,
+            eeprom_page_size: 16,
             eeprom_write_delay: Duration::ZERO,
             // HiFiBerry's server would swallow it together with the next frame.
             send_registration: framing == Framing::Classic,
@@ -419,6 +420,23 @@ impl SigmaTcp {
     /// Read `len` bytes from the DSP's control port at `reg`.
     pub fn read_register(&self, reg: u16, len: usize) -> Result<Vec<u8>, TcpError> {
         self.read_from(self.cfg.chip_addr_dsp, reg, len)
+    }
+
+    /// Read one live value through the ADAU1701 **Data Capture** register 0 (`0x081A`): write the
+    /// 16-bit capture word (`(pc << 2) | rs`, 2 bytes big-endian), let the chip latch a sample
+    /// ([`CAPTURE_SETTLE`]), read 3 bytes back and decode them as signed 5.19. See
+    /// docs/internals/LIVE-READBACK-PLAN.md.
+    pub fn read_capture(&self, capture_word: u16) -> Result<f32, TcpError> {
+        self.write_register(CAPTURE0_ADDR, &capture_word.to_be_bytes())?;
+        std::thread::sleep(CAPTURE_SETTLE);
+        let got = self.read_register(CAPTURE0_ADDR, 3)?;
+        let bytes: [u8; 3] = got.as_slice().try_into().map_err(|_| {
+            TcpError::Protocol(format!(
+                "short data-capture read at {CAPTURE0_ADDR:#06x}: expected 3 bytes, got {}",
+                got.len()
+            ))
+        })?;
+        Ok(decode_capture_5_19(bytes))
     }
 
     /// Safeload changed param-RAM words by sending them with the frame's safeload byte set
