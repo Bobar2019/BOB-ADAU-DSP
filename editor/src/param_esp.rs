@@ -353,12 +353,58 @@ impl App {
                 meter_mode: None,
             });
         }
-        esp_config::build(&self.doc_name(), FS as u32, p, &blocks)
+        let compiler_mode = match self.compiler {
+            CompilerMode::Optimised => "optimised",
+            CompilerMode::Compatible => "compatible",
+        };
+        esp_config::build(&self.doc_name(), compiler_mode, FS as u32, p, &self.hw, &blocks)
     }
 
     /// Pretty JSON of [`App::esp_config`] plus `(controls, meters)` counts for the status bar.
     pub(crate) fn esp_config_json(&self, p: &compile::CompiledProgram) -> (String, usize, usize) {
         let cfg = self.esp_config(p);
         (esp_config::to_json(&cfg), cfg.controls.len(), cfg.meters.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigma100::esp_config::crc32_ieee;
+
+    fn test_config_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("adau-editor-{tag}-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+        dir
+    }
+
+    #[test]
+    fn exported_esp_config_fingerprints_the_exported_boot_image() {
+        let cfg = test_config_dir("param-esp");
+        let dir = std::env::temp_dir().join(format!("adau-editor-param-esp-out-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        app.open_example(2);
+        app.export_to(dir.clone());
+        let p = app.last.clone().expect("example compiles");
+        let (json, _, _) = app.esp_config_json(&p);
+
+        // The ESP JSON fingerprint is taken from the very same bytes `export_to` wrote as the
+        // self-boot image (`adau_boot.bin`), so the two exports always describe one build.
+        let bin = std::fs::read(dir.join("adau_boot.bin")).unwrap();
+        let crc = crc32_ieee(&bin);
+        assert!(json.contains(&format!("\"boot_size\": {}", bin.len())), "{json}");
+        assert!(json.contains(&format!("\"boot_crc32\": {crc}")), "{json}");
+        assert!(json.contains(&format!("\"boot_crc32_hex\": \"0x{crc:08X}\"")), "{json}");
+        assert!(json.contains("\"compiler_mode\": \"optimised\""), "{json}");
+        let blocks = sigma100::download::decode_blocks_at(&bin).unwrap();
+        let (offset, block) = blocks
+            .iter()
+            .find(|(_, b)| b.address == sigma100::download::addr::PARAM_RAM)
+            .expect("adau_boot.bin has a Parameter RAM block");
+        assert!(json.contains(&format!("\"boot_param_ram_offset\": {offset}")), "{json}");
+        assert!(json.contains(&format!("\"boot_param_ram_words\": {}", block.data.len() / 4)), "{json}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(cfg);
     }
 }

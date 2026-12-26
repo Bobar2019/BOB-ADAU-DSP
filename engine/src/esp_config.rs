@@ -7,13 +7,17 @@
 //! [`PC_OFFSET_APPLIED`]). The editor describes the design's blocks (ids,
 //! labels, widgets, business parameters) with [`BlockSpec`]s; [`build`] resolves every register
 //! value and meter against the compiled program. Format specification: `docs/PARAM-ESP-FORMAT.md`.
+//!
+//! The root also carries what an EEPROM patcher needs to rewrite parameter words in the self-boot
+//! image in place: the image's size and CRC-32, and where its Parameter RAM block starts.
 
 use serde::Serialize;
 use std::collections::HashMap;
 
 use crate::compile::CompiledProgram;
 use crate::fixed::Q5_23;
-use crate::{asm, compile, safeload, usbi};
+use crate::hardware::HardwareConfig;
+use crate::{asm, compile, download, safeload, usbi};
 
 /// Schema version written in every export.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -26,11 +30,24 @@ pub struct EspConfig {
     pub schema_version: u32,
     pub generator: &'static str,
     pub project: String,
+    /// Compiler mode the design was compiled with: `"optimised"` (this editor's own parameter
+    /// addresses) or `"compatible"` (SigmaStudio's), the same mode `PARAM.h`'s comment names.
+    pub compiler_mode: String,
     pub sample_rate: u32,
     pub i2c_addr_7bit: u16,
     pub i2c_addr_hex: String,
     pub safeload: Safeload,
     pub memory: Memory,
+    /// Size in bytes of the self-boot image `program.eeprom_image(hw)` (`adau_boot.bin`).
+    pub boot_size: usize,
+    /// CRC-32 (IEEE 802.3) of the image's [`Self::boot_size`] bytes, see [`crc32_ieee`].
+    pub boot_crc32: u32,
+    /// [`Self::boot_crc32`] as `"0x%08X"`.
+    pub boot_crc32_hex: String,
+    /// Byte offset of the Parameter RAM block's data (`address == 0x000000`) in the image.
+    pub boot_param_ram_offset: usize,
+    /// Number of 32-bit words in that block (`data.len() / 4`).
+    pub boot_param_ram_words: usize,
     pub controls: Vec<Control>,
     pub meters: Vec<Meter>,
 }
@@ -142,6 +159,30 @@ pub struct BlockSpec {
 /// `compile::capture_for_store`).
 pub const PC_OFFSET_APPLIED: u16 = compile::DATA_CAPTURE_PC_OFFSET;
 
+/// CRC-32 (IEEE 802.3, the checksum of gzip/zlib/PNG): reflected polynomial `0xEDB88320`, initial
+/// value `0xFFFFFFFF`, final XOR `0xFFFFFFFF`. Check value: `crc32_ieee(b"123456789") == 0xCBF43926`.
+pub fn crc32_ieee(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// Byte offset of the Parameter RAM block's data and its word count, located through the image's
+/// message stream (the layout varies with the program, so the offset is never assumed).
+fn boot_param_ram(image: &[u8]) -> (usize, usize) {
+    let blocks = download::decode_blocks_at(image).expect("a self-boot image decodes");
+    blocks
+        .into_iter()
+        .find(|(_, b)| b.address == download::addr::PARAM_RAM)
+        .map_or((0, 0), |(offset, b)| (offset, b.data.len() / 4))
+}
+
 /// Lower-case ASCII slug for meter ids (`Level 1` -> `level_1`).
 fn slug(text: &str) -> String {
     let mut out = String::new();
@@ -159,9 +200,17 @@ fn slug(text: &str) -> String {
 }
 
 /// Resolve `blocks` against `program`: Parameter RAM defaults, SafeLoad register map, memory
-/// figures and live-capture words. `Native.LevelMeter` blocks feed `meters` only: they never
-/// appear in `controls`, and duplicate `label`s in either table get a ` 1`, ` 2`, … suffix.
-pub fn build(project: &str, sample_rate: u32, program: &CompiledProgram, blocks: &[BlockSpec]) -> EspConfig {
+/// figures, live-capture words and the self-boot image fingerprint (`boot_*`). `Native.LevelMeter`
+/// blocks feed `meters` only: they never appear in `controls`, and duplicate `label`s in either
+/// table get a ` 1`, ` 2`, … suffix.
+pub fn build(
+    project: &str,
+    compiler_mode: &str,
+    sample_rate: u32,
+    program: &CompiledProgram,
+    hw: &HardwareConfig,
+    blocks: &[BlockSpec],
+) -> EspConfig {
     let i2c_addr = u16::from(usbi::UsbiConfig::default().i2c_addr_dsp);
     let slots = safeload::SLOTS;
     let data_regs = (0..slots).map(|i| format!("0x{:04X}", safeload::DATA_REG + i as u16)).collect();
@@ -250,15 +299,25 @@ pub fn build(project: &str, sample_rate: u32, program: &CompiledProgram, blocks:
     number_duplicate_labels(&mut controls, |c| c.label.clone(), |c, l| c.label = l);
     number_duplicate_labels(&mut meters, |m| m.label.clone(), |m, l| m.label = l);
 
+    let image = program.eeprom_image(hw);
+    let boot_crc32 = crc32_ieee(&image);
+    let (boot_param_ram_offset, boot_param_ram_words) = boot_param_ram(&image);
+
     EspConfig {
         schema_version: SCHEMA_VERSION,
         generator: GENERATOR,
         project: project.to_string(),
+        compiler_mode: compiler_mode.to_string(),
         sample_rate,
         i2c_addr_7bit: i2c_addr,
         i2c_addr_hex: format!("0x{i2c_addr:02X}"),
         safeload,
         memory,
+        boot_size: image.len(),
+        boot_crc32,
+        boot_crc32_hex: format!("0x{boot_crc32:08X}"),
+        boot_param_ram_offset,
+        boot_param_ram_words,
         controls,
         meters,
     }
@@ -384,7 +443,7 @@ mod tests {
                 meter_mode: Some("rms".into()),
             },
         ];
-        let cfg = build("test_project", 48_000, &p, &blocks);
+        let cfg = build("test_project", "optimised", 48_000, &p, &HardwareConfig::default(), &blocks);
         let json = to_json(&cfg);
 
         // Valid JSON, parseable back with the expected schema v1 fields.
@@ -469,7 +528,7 @@ mod tests {
             meter_block("level_meter_2", m2),
             gain("gain_2"),
         ];
-        let cfg = build("two_meters", 48_000, &p, &blocks);
+        let cfg = build("two_meters", "optimised", 48_000, &p, &HardwareConfig::default(), &blocks);
         let v: serde_json::Value = serde_json::from_str(&to_json(&cfg)).expect("valid JSON");
 
         // Both Level Meters are absent from `controls`; the two Gain cards get numbered labels.
@@ -490,5 +549,44 @@ mod tests {
         assert_eq!(meters[1]["id"], "level_meter_2_level");
         assert_ne!(meters[0]["id"], meters[1]["id"]);
         assert_ne!(meters[0]["capture_word"], meters[1]["capture_word"]);
+    }
+
+    #[test]
+    fn crc32_ieee_matches_the_standard_check_vector() {
+        assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32_ieee(b""), 0);
+    }
+
+    #[test]
+    fn boot_fields_describe_the_self_boot_image() {
+        let (p, _) = meter_design();
+        let hw = HardwareConfig::default();
+        let image = p.eeprom_image(&hw);
+        let cfg = build("boot_meta", "compatible", 48_000, &p, &hw, &[]);
+
+        assert_eq!(cfg.compiler_mode, "compatible");
+        assert_eq!(cfg.boot_size, image.len());
+        assert_eq!(cfg.boot_crc32, crc32_ieee(&image));
+        assert_eq!(cfg.boot_crc32_hex, format!("0x{:08X}", cfg.boot_crc32));
+        let blocks = download::decode_blocks_at(&image).unwrap();
+        let (offset, block) = blocks
+            .iter()
+            .find(|(_, b)| b.address == download::addr::PARAM_RAM)
+            .expect("the image has a Parameter RAM block");
+        assert_eq!(cfg.boot_param_ram_offset, *offset);
+        assert_eq!(*offset, 70, "canonical layout: header at 64, data at 70");
+        assert_eq!(cfg.boot_param_ram_words, block.data.len() / 4);
+        assert_eq!(cfg.boot_param_ram_words, usize::from(p.param_used()).max(1));
+
+        let json = to_json(&cfg);
+        let v: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(v["schema_version"], 1);
+        assert_eq!(v["compiler_mode"], "compatible");
+        assert_eq!(v["boot_size"], image.len());
+        assert_eq!(v["boot_crc32"], cfg.boot_crc32);
+        assert_eq!(v["boot_crc32_hex"], cfg.boot_crc32_hex);
+        assert_eq!(v["boot_param_ram_offset"], cfg.boot_param_ram_offset);
+        assert_eq!(v["boot_param_ram_words"], cfg.boot_param_ram_words);
+        assert!(json.contains("\"compiler_mode\""));
     }
 }

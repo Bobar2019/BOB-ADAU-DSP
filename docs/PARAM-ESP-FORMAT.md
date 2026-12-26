@@ -29,7 +29,10 @@ l'interface web de l'ESP32 et les séquences I2C exactes (SafeLoad et lecture de
   3. connaître les **mots de capture** (`capture_word`) des VU-mètres à interroger sur `0x081A`.
 - Le JSON **ne contient pas le programme DSP** : celui-ci vit dans l'image EEPROM (auto-démarrage)
   ou est téléchargé séparément. Le JSON ne décrit que ce qui est **pilotable à chaud** (Parameter
-  RAM, 1024 mots) et **lisible à chaud** (Data Capture).
+  RAM, 1024 mots) et **lisible à chaud** (Data Capture). Il en fournit seulement l'empreinte
+  (`boot_size`, `boot_crc32`) et la position du bloc Parameter RAM (`boot_param_ram_offset`,
+  `boot_param_ram_words`) pour qu'un patcheur EEPROM (BOB-PROG-DSP) retouche l'image en place et
+  vérifie que les deux fichiers sont issus de la même compilation (voir §2.5).
 - Le même compilateur produit `PARAM.h` et le JSON : les adresses, formats et valeurs par défaut
   sont donc **strictement identiques** (même `spi_map`, même allocation Parameter RAM, même
   `capture_word` calculé par le compilateur).
@@ -48,11 +51,17 @@ Racine : un objet JSON pretty-printed (2 espaces), terminé par un saut de ligne
 | `schema_version` | entier | Version du schéma. **`1`** pour ce format. Le firmware doit refuser toute version inconnue. |
 | `generator` | chaîne | Toujours `"BOB-ADAU-DSP"`. |
 | `project` | chaîne | Nom du document source (ex. `"system_2_1_sub_pot.adauproj"`, ou `"Untitled"`). |
+| `compiler_mode` | chaîne | Mode du compilateur : `"optimised"` (adresses propres à l'éditeur) ou `"compatible"` (adresses de SigmaStudio) — même information que le commentaire `Compiler:` de `PARAM.h`. Les adresses de `params[]` en dépendent. |
 | `sample_rate` | entier | Fréquence d'échantillonnage en Hz (`48000` pour l'ADAU1701). |
 | `i2c_addr_7bit` | entier | Adresse I2C 7 bits de l'ADAU1701 : **`52`** (`0x34`). |
 | `i2c_addr_hex` | chaîne | Même adresse en hexadécimal : `"0x34"`. |
 | `safeload` | objet | Registres SafeLoad (voir ci-dessous). |
 | `memory` | objet | Occupation des mémoires du DSP en mots (voir ci-dessous). |
+| `boot_size` | entier | Taille exacte en octets de l'image Self-Boot `adau_boot.bin` (voir §2.5). |
+| `boot_crc32` | entier | CRC-32 IEEE 802.3 des `boot_size` octets de l'image (voir §2.5). |
+| `boot_crc32_hex` | chaîne | Même CRC en `"0x%08X"` (voir §2.5). |
+| `boot_param_ram_offset` | entier | Offset octet du début des données du bloc Parameter RAM (`address == 0x000000`) dans l'image (voir §2.5). |
+| `boot_param_ram_words` | entier | Nombre de mots 32 bits dans ce bloc (voir §2.5). |
 | `controls` | tableau | Blocs pilotables du schéma, dans l'ordre du document (voir ci-dessous). |
 | `meters` | tableau | Points de lecture temps réel (VU-mètres, sondes), voir ci-dessous. |
 
@@ -149,6 +158,45 @@ compilateur sait localiser (sortie de limiteur, etc.).
 (`0` = X input, `1` = Y input, `2` = `MAC_out` / sortie d'accumulateur, `3` = `Accum_fback`).
 Le compilateur utilise en pratique `RS = 2` pour les VU-mètres (valeur de l'accumulateur).
 
+### 2.5 `compiler_mode` et métadonnées de l'image Self-Boot (`boot_*`)
+
+Ces champs racine complètent le schéma v1 de façon **rétrocompatible** (`schema_version` reste
+`1`) : ils donnent à un patcheur EEPROM (BOB-PROG-DSP) de quoi vérifier qu'un `PARAM ESP` et une
+image `adau_boot.bin` proviennent de la **même compilation**, puis de localiser le bloc Parameter
+RAM à retoucher.
+
+| Champ | Type | Description |
+|---|---|---|
+| `compiler_mode` | chaîne | Mode du compilateur : `"optimised"` (adresses propres à l'éditeur) ou `"compatible"` (adresses de SigmaStudio). Même information que le commentaire `Compiler:` de `PARAM.h` ; les adresses de `params[]` en dépendent. |
+| `boot_size` | entier | Taille exacte en octets de l'image Self-Boot `adau_boot.bin` (`CompiledProgram::eeprom_image(hw)`), telle qu'écrite dans l'EEPROM à l'offset 0. |
+| `boot_crc32` | entier non signé | CRC-32 IEEE 802.3 des `boot_size` octets de l'image. |
+| `boot_crc32_hex` | chaîne | Même CRC en `"0x%08X"` (ex. `"0x9045E02B"`). |
+| `boot_param_ram_offset` | entier | Offset octet du **début des données** du message « write » de Parameter RAM (`address == 0x000000`) dans l'image, déterminé en analysant les messages du fichier (jamais codé en dur ; `70` dans l'image canonique actuelle). |
+| `boot_param_ram_words` | entier | Nombre de mots 32 bits dans ce bloc (`data.len() / 4`) ; égal à `max(memory.param_used, 1)` pour l'image canonique. |
+
+Le mot `N` de Parameter RAM se trouve donc aux octets `boot_param_ram_offset + 4*N` (4 octets
+big-endian) de l'image, tant que `N < boot_param_ram_words`.
+
+**CRC-32 IEEE 802.3** (même algorithme que zlib/gzip/PNG), calculé sur les octets bruts de
+`adau_boot.bin` : polynôme réfléchi `0xEDB88320`, valeur initiale `0xFFFFFFFF`, XOR final
+`0xFFFFFFFF`.
+
+```
+crc = 0xFFFFFFFF
+for b in image:
+    crc ^= b
+    repeat 8 times:
+        crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1)))
+return crc ^ 0xFFFFFFFF
+```
+
+Vecteur de contrôle : `crc32("123456789") = 0xCBF43926`. L'image `adau_boot.bin` elle-même ne
+contient **aucun** checksum : le contrôle se fait sur le fichier complet avec `boot_crc32`.
+
+L'image dépend à la fois du programme compilé, du mode compilateur et de la configuration
+matérielle (registres `0x0800..`, `0x081C..`) : le `bob_dsp_config.json` doit être exporté avec le
+même document, le même mode et la même configuration matérielle que l'`adau_boot.bin` qu'il décrit.
+
 ---
 
 ## 3. Exemple JSON réaliste complet
@@ -161,6 +209,7 @@ un sélecteur d'entrée (`int28`), un mute (`toggle`), un VU-mètre RMS et une s
   "schema_version": 1,
   "generator": "BOB-ADAU-DSP",
   "project": "system_2_1_sub_pot.adauproj",
+  "compiler_mode": "optimised",
   "sample_rate": 48000,
   "i2c_addr_7bit": 52,
   "i2c_addr_hex": "0x34",
@@ -185,11 +234,16 @@ un sélecteur d'entrée (`int28`), un mute (`toggle`), un VU-mètre RMS et une s
   "memory": {
     "program_used": 96,
     "program_max": 1024,
-    "param_used": 18,
+    "param_used": 24,
     "param_max": 1024,
     "data_used": 64,
     "data_max": 2048
   },
+  "boot_size": 5397,
+  "boot_crc32": 2420498475,
+  "boot_crc32_hex": "0x9045E02B",
+  "boot_param_ram_offset": 70,
+  "boot_param_ram_words": 24,
   "controls": [
     {
       "id": "gain",
@@ -425,6 +479,9 @@ Notes sur l'exemple :
 - `capture_word = 362` (`0x016A`) : `pc = 90`, `rs = 2`.
 - Les noms de coefficients (`gain`, `b0`…) et le type exact des blocs dépendent du schéma ; le
   firmware doit se fier aux champs `id`, `widget`, `params[].addr`, `format` et `default_raw_hex`.
+- Les champs `compiler_mode` et `boot_*` de cet exemple proviennent d'un export réel : leurs
+  valeurs changent dès que le schéma, le mode compilateur ou la configuration matérielle change
+  (voir §2.5).
 
 ---
 

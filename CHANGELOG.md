@@ -11,6 +11,13 @@ the GitHub release notes.
 
 ### Added
 
+- **Export `PARAM ESP` ▸ métadonnées de l'image Self-Boot**: `bob_dsp_config.json` gagne le mode
+  compilateur (`compiler_mode`), la taille exacte de l'image (`boot_size`), son CRC-32 IEEE 802.3
+  (`boot_crc32`, `boot_crc32_hex`), et la position du bloc Parameter RAM dans l'image
+  (`boot_param_ram_offset`, `boot_param_ram_words`, déduite des messages du fichier) — de quoi
+  laisser un patcheur EEPROM (ESP32) vérifier que le JSON et `adau_boot.bin` viennent de la même
+  compilation et retoucher les mots de Parameter RAM en place. Ajout rétrocompatible
+  (`schema_version` reste `1`)
 - **Export `PARAM.h`**: File ▸ Export now also writes a C header of the compiled design's block
   parameter addresses, like SigmaStudio's `*_PARAM.h`: one `MOD_<BLOCK>` section per block with
   `_COUNT`, and per coefficient `_ADDR` (parameter-RAM word address, decimal) and `_FIXPT` (default
