@@ -339,6 +339,19 @@ placeholders to delete or replace.
   decimal) and `_FIXPT` (default 5.23 value) per coefficient, the control-port map and a
   `param_5_23()` helper — for an external controller (ESP32, MCU) tuning the DSP over I2C. The
   addresses follow the design and the compiler mode, so export it with the program it describes.
+- **`PARAM ESP`** (toolbar button, also File ▸ Export PARAM ESP…): writes the ESP32 configuration
+  JSON `<project>_ESP.json` and, in the same go beside it, the self-boot image `<project>_ESP.bin`
+  from the same compilation (the JSON's `boot_size` / `boot_crc32` fingerprint that `.bin`),
+  both named after the `.adauproj` and written into `~/Documents/BOB-ADAU-DSP` (created if
+  missing; an overwrite confirmation is asked when either file already exists; save dialog only
+  for an unsaved project). A popup then confirms both files were created, recalls the folder and
+  that they can be opened with BOB-PROG-DSP — the pair to upload to the BOB-PROG-DSP ESP32.
+
+- **Naming a new project**: the document name is shown in the top bar (`Untitled` until the
+  project is saved). Double-click `Untitled` to open the *Nommer le projet* popup: the typed name
+  is saved as `<name>.adauproj` in `~/Documents/BOB-ADAU-DSP` (created if missing; Enter saves,
+  Esc cancels), with an overwrite confirmation if that file already exists. A saved project shows
+  its file name (full path in the tooltip).
 
 <details><summary>Reading a project from a script</summary>
 

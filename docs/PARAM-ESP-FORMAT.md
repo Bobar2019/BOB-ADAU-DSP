@@ -37,8 +37,12 @@ l'interface web de l'ESP32 et les séquences I2C exactes (SafeLoad et lecture de
   sont donc **strictement identiques** (même `spi_map`, même allocation Parameter RAM, même
   `capture_word` calculé par le compilateur).
 - Nom recommandé côté firmware : **`bob_dsp_config.json`** (racine du FS LittleFS/SPIFFS de
-  l'ESP32). L'éditeur propose par défaut `<nom_du_projet>_esp.json` ; c'est le firmware qui décide
-  du chemin où il dépose/charge le fichier.
+  l'ESP32). L'éditeur exporte en une fois le JSON `<nom_du_projet>_ESP.json` et l'image Self-Boot
+  associée `<nom_du_projet>_ESP.bin` (même compilation : `boot_size` / `boot_crc32` décrivent
+  exactement ce `.bin`) dans `~/Documents/BOB-ADAU-DSP` (créé s'il manque, écrasement demandé en
+  confirmation si l'un des fichiers existe déjà, popup de confirmation après création) ; c'est le
+  firmware qui décide du chemin où il dépose/charge les fichiers
+  (l'import sur l'ESP32 les renomme `bob_dsp_config.json` et `adau_boot.bin`).
 
 ---
 

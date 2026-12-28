@@ -135,8 +135,14 @@ More in [FLASHING.md](docs/FLASHING.md) and [HARDWARE.md](docs/HARDWARE.md).
   edit (debounced silent recompile, shown in the status bar with a detailed tooltip)
 - **Vector PDF export**: exports the schematic as a vector PDF (crisp lines and text at any zoom)
   with the compiled memory figures in the footer
-- **`PARAM ESP` JSON export**: writes `bob_dsp_config.json` (schema v1) for an ESP32 web interface
-  — tunable blocks, Parameter RAM addresses and defaults, live-meter capture words; see the
+- **Quick project naming**: the document name sits in the top bar; double-clicking `Untitled`
+  opens a popup that saves the project as `<name>.adauproj` in `~/Documents/BOB-ADAU-DSP`
+  (overwrite confirmed)
+- **`PARAM ESP` export**: writes `<project>_ESP.json` (schema v1) and the paired self-boot image
+  `<project>_ESP.bin` in one go into `~/Documents/BOB-ADAU-DSP` (created if missing, asking
+  before overwriting existing files, confirming with a popup once both are written) — tunable
+  blocks, Parameter RAM addresses and defaults,
+  live-meter capture words, for an ESP32 web interface; see the
   [format specification](docs/PARAM-ESP-FORMAT.md)
 - **Connection tutorial splash**: step-by-step ICP3 programmer and APM2 board connection walkthrough
   shown at startup, reopenable from the Help menu and hideable

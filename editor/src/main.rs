@@ -336,6 +336,13 @@ struct App {
     recent: Vec<std::path::PathBuf>,
     /// A document-replacing action awaiting the "save changes?" confirmation.
     confirm: Option<DocAction>,
+    /// PARAM ESP JSON path awaiting the overwrite confirmation (exported files already exist).
+    esp_confirm: Option<std::path::PathBuf>,
+    /// A successful PARAM ESP export awaiting acknowledgement (confirmation popup).
+    #[cfg(not(target_arch = "wasm32"))]
+    esp_done: Option<document::EspExportDone>,
+    /// State of the in-app "name the project" popup (double-click on `Untitled` in the top bar).
+    name_prompt: Option<document::NamePrompt>,
     /// A file chosen in the browser's file picker, waiting for `DocAction::Open` to apply it.
     #[cfg(target_arch = "wasm32")]
     web_pending: Option<crate::web_files::Picked>,
@@ -570,6 +577,10 @@ impl App {
             saved_sig: 0,
             recent: load_recent(),
             confirm: None,
+            esp_confirm: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            esp_done: None,
+            name_prompt: None,
             #[cfg(target_arch = "wasm32")]
             web_pending: None,
             file_dialog: None,
@@ -1100,6 +1111,24 @@ impl App {
         }
     }
 
+    /// Document name in the top bar (with the unsaved marker): an untitled document shows a
+    /// clickable `Untitled` — double-click opens the naming popup; a saved project shows its file
+    /// name with the full path as tooltip.
+    fn doc_title_widget(&mut self, ui: &mut egui::Ui) {
+        let name = format!("{}{}", if self.title_dirty() { "• " } else { "" }, self.doc_name());
+        if let Some(path) = self.project_path.clone() {
+            ui.label(egui::RichText::new(name).strong()).on_hover_text(path.display().to_string());
+        } else {
+            let resp = ui
+                .selectable_label(false, egui::RichText::new(name).strong())
+                .on_hover_text("Double-cliquer pour nommer le projet");
+            if resp.double_clicked() {
+                self.name_prompt =
+                    Some(document::NamePrompt { name: String::new(), overwrite: false, focus: true });
+            }
+        }
+    }
+
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ctx = &ctx;
@@ -1115,6 +1144,8 @@ impl App {
                 ui.separator();
                 // `MenuBar` flattens every button in the row; restore the normal style for the toolbar.
                 *ui.style_mut() = (*ui.ctx().global_style()).clone();
+                self.doc_title_widget(ui);
+                ui.separator();
                 if ui.button("Compile").clicked() {
                     self.compile();
                 }
@@ -1126,7 +1157,9 @@ impl App {
                 }
                 if ui
                     .button("PARAM ESP")
-                    .on_hover_text("Exporter la configuration JSON pour l'ESP32 BOB-DSP")
+                    .on_hover_text(
+                        "Exporter <projet>_ESP.json + <projet>_ESP.bin (config + image Self-Boot) dans ~/Documents/BOB-ADAU-DSP pour l'ESP32 BOB-DSP",
+                    )
                     .clicked()
                 {
                     self.export_param_esp();
@@ -1308,6 +1341,10 @@ impl App {
         self.file_shortcuts(ctx);
         self.edit_shortcuts(ctx);
         self.confirm_window(ctx);
+        self.esp_confirm_window(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.esp_done_window(ctx);
+        self.name_project_window(ctx);
         self.about_window(ctx);
         self.shortcuts_window(ctx);
         self.import_report_window(ctx);

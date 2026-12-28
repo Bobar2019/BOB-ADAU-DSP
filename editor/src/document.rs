@@ -31,6 +31,40 @@ pub(crate) enum FileFor {
     Esp,
 }
 
+/// State of the in-app "name the project" popup (double-click on `Untitled` in the top bar).
+#[derive(Clone, Debug)]
+pub(crate) struct NamePrompt {
+    /// Name typed so far (without the `.adauproj` extension).
+    pub name: String,
+    /// Set when `<name>.adauproj` already exists: the popup asks to overwrite before writing.
+    pub overwrite: bool,
+    /// Request keyboard focus on the text field at the next frame (once).
+    pub focus: bool,
+}
+
+/// Result of confirming the project naming popup (see [`App::name_project_into`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NameOutcome {
+    /// Empty name, `.`/`..`, or forbidden characters (`/`, `\`, `:`): the popup stays open.
+    Invalid,
+    /// `<name>.adauproj` already exists: the popup switches to the overwrite prompt.
+    Exists,
+    /// Saved (downloaded in the browser).
+    Saved,
+}
+
+/// Clean a project name typed in the naming popup: trimmed, without a trailing `.adauproj`.
+/// `None` when empty, `.`/`..`, or containing `/`, `\` or `:`.
+pub(crate) fn clean_project_name(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let ext = format!(".{}", project::EXTENSION);
+    let s = if s.to_ascii_lowercase().ends_with(&ext) { &s[..s.len() - ext.len()] } else { s };
+    if s.is_empty() || s == "." || s == ".." || s.contains(['/', '\\', ':']) {
+        return None;
+    }
+    Some(s.to_string())
+}
+
 pub(crate) const SC_NEW: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
 pub(crate) const SC_OPEN: egui::KeyboardShortcut =
@@ -199,6 +233,34 @@ pub(crate) fn resolve_wires(
     (out, dropped)
 }
 
+/// Path of the self-boot image exported beside a PARAM ESP JSON: same folder, same project stem
+/// with `_ESP.bin` (`stereotest_ESP.json` → `stereotest_ESP.bin`; a hand-renamed JSON gets the
+/// suffix too: `foo.json` → `foo_ESP.bin`).
+pub(crate) fn esp_boot_path(json_path: &std::path::Path) -> std::path::PathBuf {
+    let stem = json_path.file_stem().and_then(|s| s.to_str()).unwrap_or("bob_dsp");
+    let base = stem.strip_suffix("_ESP").or_else(|| stem.strip_suffix("_esp")).unwrap_or(stem);
+    json_path.with_file_name(format!("{base}_ESP.bin"))
+}
+
+/// Folder the PARAM ESP pair is exported to: `~/Documents/BOB-ADAU-DSP` (created on demand).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn esp_export_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    home.join("Documents").join("BOB-ADAU-DSP")
+}
+
+/// Outcome of a successful PARAM ESP export, shown in the confirmation popup
+/// ([`App::esp_done_window`]).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug)]
+pub(crate) struct EspExportDone {
+    pub json: std::path::PathBuf,
+    pub bin: std::path::PathBuf,
+    pub controls: usize,
+    pub meters: usize,
+    pub bin_len: usize,
+}
+
 impl App {
     /// Compile the current graph and write program_data.dat, spi_map.dat, a self-boot EEPROM
     /// image and PARAM.h (block parameter addresses) into a folder the user picks (starting in the
@@ -302,48 +364,82 @@ impl App {
         }
     }
 
-    /// Compile the schematic and export its ESP32 JSON configuration (`<project>_esp.json` by
-    /// default): ask for a file and write it once the dialog closes (see
-    /// [`App::param_esp_to_file`]).
+    /// Compile the schematic and export the PARAM ESP pair for the ESP32 (`<project>_ESP.json`
+    /// plus its paired self-boot image `<project>_ESP.bin`), both named after the `.adauproj`,
+    /// into `~/Documents/BOB-ADAU-DSP` (created if missing; an overwrite confirmation is asked
+    /// when either file already exists — see [`App::export_param_esp_into`]). An unsaved project
+    /// goes through a save dialog starting in that folder.
     pub(crate) fn export_param_esp(&mut self) {
         // Always recompile: `last` can predate edits made since the last Compile.
         self.compile();
         if self.last.is_none() {
             return; // compile() already put the error in the status bar
         }
+        let ext = format!(".{}", project::EXTENSION);
+        let stem = self.doc_name();
+        let stem = stem.strip_suffix(&ext).unwrap_or(&stem).to_string();
+        let name = format!("{stem}_ESP.json");
         #[cfg(target_arch = "wasm32")]
         {
             let Some(p) = self.last.clone() else {
                 return;
             };
             let (json, controls, meters) = self.esp_config_json(&p);
-            crate::web_files::download("bob_dsp_config.json", "application/json", json.as_bytes());
+            let bin = p.eeprom_image(&self.hw);
+            let bin_name = format!("{stem}_ESP.bin");
+            crate::web_files::download(&name, "application/json", json.as_bytes());
+            crate::web_files::download(&bin_name, "application/octet-stream", &bin);
             self.set_status(format!(
-                "Exported ESP config bob_dsp_config.json ({controls} controls, {meters} meters)"
+                "Exported PARAM ESP: {name} + {bin_name} ({controls} controls, {meters} meters, {}B boot image)",
+                bin.len()
             ));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let ext = format!(".{}", project::EXTENSION);
-            let stem = self.doc_name();
-            let stem = stem.strip_suffix(&ext).unwrap_or(&stem);
-            let name = format!("{stem}_esp.json");
-            let dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|d| d.to_path_buf());
+            let dir = esp_export_dir();
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                self.set_status(format!("PARAM ESP export failed: cannot create {} ({e})", dir.display()));
+                return;
+            }
+            // Saved project: both files land in the export folder, no dialog.
+            if self.project_path.is_some() {
+                self.export_param_esp_into(&dir, &name);
+                return;
+            }
+            let name2 = name.clone();
             self.ask_path(FileFor::Esp, move || {
-                let mut dlg = rfd::FileDialog::new()
-                    .set_title("Export ESP32 JSON configuration")
+                rfd::FileDialog::new()
+                    .set_title("Export PARAM ESP (JSON + self-boot .bin)")
                     .add_filter("JSON", &["json"])
-                    .set_file_name(name);
-                if let Some(dir) = dir {
-                    dlg = dlg.set_directory(dir);
-                }
-                dlg.save_file()
+                    .set_file_name(name2)
+                    .set_directory(dir)
+                    .save_file()
             });
         }
     }
 
-    /// Compile the current schematic and write its ESP32 JSON configuration to `path` (forcing a
-    /// `.json` extension).
+    /// Write the PARAM ESP pair into `dir`, creating the folder if needed. If either exported file
+    /// already exists, nothing is written: the JSON path is parked in `self.esp_confirm` so the
+    /// overwrite dialog ([`App::esp_confirm_window`]) asks first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn export_param_esp_into(&mut self, dir: &std::path::Path, name: &str) {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            self.set_status(format!("PARAM ESP export failed: cannot create {} ({e})", dir.display()));
+            return;
+        }
+        let path = dir.join(name);
+        let bin_path = esp_boot_path(&path);
+        if path.exists() || bin_path.exists() {
+            self.esp_confirm = Some(path);
+            return;
+        }
+        self.param_esp_to_file(path);
+    }
+
+    /// Compile the current schematic and write its ESP32 configuration to `path` (forcing a
+    /// `.json` extension) together with the matching self-boot image beside it ([`esp_boot_path`]:
+    /// `stereotest_ESP.json` → `stereotest_ESP.bin`). Both come from the same compilation, so the
+    /// JSON's `boot_size` / `boot_crc32` fingerprint the exported `.bin`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn param_esp_to_file(&mut self, mut path: std::path::PathBuf) {
         if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("json")) {
@@ -355,12 +451,26 @@ impl App {
             return; // compile() already put the error in the status bar
         };
         let (json, controls, meters) = self.esp_config_json(&p);
-        match project::write_atomic(&path, json.as_bytes()) {
-            Ok(()) => self.set_status(format!(
-                "Exported ESP config {} ({controls} controls, {meters} meters)",
-                path.display()
-            )),
-            Err(e) => self.set_status(format!("PARAM ESP export failed: {e}")),
+        let bin = p.eeprom_image(&self.hw);
+        let bin_path = esp_boot_path(&path);
+        if let Err(e) = project::write_atomic(&path, json.as_bytes()) {
+            self.set_status(format!("PARAM ESP export failed: {e}"));
+            return;
+        }
+        match project::write_atomic(&bin_path, &bin) {
+            Ok(()) => {
+                self.set_status(format!(
+                    "Exported PARAM ESP: {} + {} ({controls} controls, {meters} meters, {}B boot image)",
+                    path.display(),
+                    bin_path.display(),
+                    bin.len()
+                ));
+                self.esp_done =
+                    Some(EspExportDone { json: path, bin: bin_path, controls, meters, bin_len: bin.len() });
+            }
+            Err(e) => {
+                self.set_status(format!("PARAM ESP export failed ({e}) — JSON written to {}", path.display()))
+            }
         }
     }
 
@@ -772,6 +882,129 @@ impl App {
         }
     }
 
+    /// Confirm the naming popup: save the untitled project as `<dir>/<name>.adauproj`.
+    /// A file that already exists is not overwritten unless `overwrite` is set (`Exists` is
+    /// returned so the popup can ask first). In the browser the named project is downloaded.
+    pub(crate) fn name_project_into(
+        &mut self,
+        dir: &std::path::Path,
+        name: &str,
+        overwrite: bool,
+    ) -> NameOutcome {
+        let Some(name) = clean_project_name(name) else {
+            return NameOutcome::Invalid;
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (dir, overwrite);
+            let file = format!("{name}.{}", project::EXTENSION);
+            return if self.write_to(std::path::PathBuf::from(file)) {
+                NameOutcome::Saved
+            } else {
+                NameOutcome::Invalid
+            };
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let path = dir.join(format!("{name}.{}", project::EXTENSION));
+            if path.exists() && !overwrite {
+                return NameOutcome::Exists;
+            }
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                self.set_status(format!("Project naming failed: cannot create {} ({e})", dir.display()));
+                return NameOutcome::Invalid;
+            }
+            if self.write_to(path) {
+                NameOutcome::Saved
+            } else {
+                NameOutcome::Invalid
+            }
+        }
+    }
+
+    /// In-app popup opened by double-clicking `Untitled` in the top bar: names the project and
+    /// saves it as `<name>.adauproj` in `~/Documents/BOB-ADAU-DSP`, asking before overwriting an
+    /// existing file.
+    pub(crate) fn name_project_window(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = self.name_prompt.as_mut() else {
+            return;
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let dir = esp_export_dir();
+        #[cfg(target_arch = "wasm32")]
+        let dir = std::path::PathBuf::new();
+        let mut confirm = false;
+        let mut cancel = false;
+        egui::Window::new("Nommer le projet")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label("Nom du fichier projet (.adauproj) :");
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut prompt.name)
+                        .hint_text("ex. stereotest")
+                        .desired_width(260.0),
+                );
+                if prompt.focus {
+                    edit.request_focus();
+                    prompt.focus = false;
+                }
+                // A different name needs its own overwrite check.
+                if edit.changed() {
+                    prompt.overwrite = false;
+                }
+                let clean = clean_project_name(&prompt.name);
+                #[cfg(not(target_arch = "wasm32"))]
+                let folder = dir.display().to_string();
+                #[cfg(target_arch = "wasm32")]
+                let folder = "téléchargement navigateur".to_string();
+                if prompt.overwrite {
+                    let warn = egui::Color32::from_rgb(255, 179, 0);
+                    let name = clean.clone().unwrap_or_default();
+                    ui.colored_label(
+                        warn,
+                        format!("{name}.{} existe déjà dans {folder} — l'écraser ?", project::EXTENSION),
+                    );
+                } else {
+                    ui.label(format!("Dossier : {folder}"));
+                }
+                if clean.is_none() && !prompt.name.trim().is_empty() {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(255, 120, 110),
+                        "Nom invalide (pas de / \\ : ni . ou ..)",
+                    );
+                }
+                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let label = if prompt.overwrite { "Écraser" } else { "Enregistrer" };
+                    let save_clicked = ui.add_enabled(clean.is_some(), egui::Button::new(label)).clicked();
+                    if clean.is_some() && (save_clicked || enter) {
+                        confirm = true;
+                    }
+                    if ui.button("Annuler").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            self.name_prompt = None;
+        } else if confirm {
+            let (name, overwrite) =
+                self.name_prompt.as_ref().map(|p| (p.name.clone(), p.overwrite)).unwrap_or_default();
+            match self.name_project_into(&dir, &name, overwrite) {
+                NameOutcome::Saved => self.name_prompt = None,
+                NameOutcome::Exists => {
+                    if let Some(p) = self.name_prompt.as_mut() {
+                        p.overwrite = true;
+                    }
+                }
+                NameOutcome::Invalid => {}
+            }
+        }
+    }
+
     pub(crate) fn write_to(&mut self, path: std::path::PathBuf) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
@@ -959,6 +1192,83 @@ impl App {
             });
     }
 
+    /// Overwrite confirmation shown before a PARAM ESP export replaces an existing file pair.
+    pub(crate) fn esp_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.esp_confirm.clone() else {
+            return;
+        };
+        let bin_path = esp_boot_path(&path);
+        let mut overwrite = false;
+        let mut cancel = false;
+        egui::Window::new("Overwrite PARAM ESP export")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                for p in [&path, &bin_path] {
+                    if p.exists() {
+                        ui.label(format!("{} already exists.", p.display()));
+                    }
+                }
+                ui.label("Overwrite existing file(s)?");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Overwrite").clicked() {
+                        overwrite = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if overwrite {
+            self.esp_confirm = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            self.param_esp_to_file(path);
+        } else if cancel {
+            self.esp_confirm = None;
+            self.set_status("PARAM ESP export cancelled (existing files kept).");
+        }
+    }
+
+    /// Confirmation popup shown once the PARAM ESP pair has been written: the two created files,
+    /// their folder, and that the pair can now be opened with BOB-PROG-DSP.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn esp_done_window(&mut self, ctx: &egui::Context) {
+        let Some(done) = self.esp_done.clone() else {
+            return;
+        };
+        let dir = done.json.parent().map(|d| d.display().to_string()).unwrap_or_default();
+        let name =
+            |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let json_name = name(&done.json);
+        let bin_name = name(&done.bin);
+        let mut close = false;
+        egui::Window::new("PARAM ESP — export terminé")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("Les deux fichiers ont bien été créés :").strong());
+                ui.label(format!("• {json_name} ({} contrôles, {} VU-mètres)", done.controls, done.meters));
+                ui.label(format!("• {bin_name} ({} octets, image Self-Boot)", done.bin_len));
+                ui.add_space(6.0);
+                ui.label(format!("Dossier : {dir}"));
+                ui.add_space(6.0);
+                ui.label("Vous pouvez maintenant l'ouvrir avec BOB-PROG-DSP");
+                ui.label(
+                    "(page « Fichiers & Flash EEPROM » : le .json en configuration, le .bin en image Self-Boot).",
+                );
+                ui.add_space(8.0);
+                if ui.button("OK").clicked() {
+                    close = true;
+                }
+            });
+        if close {
+            self.esp_done = None;
+        }
+    }
+
     /// Keep the window title (and, in the browser, the tab title) in sync with the document name,
     /// the unsaved marker and the app version.
     pub(crate) fn update_title(&mut self, ctx: &egui::Context) {
@@ -1134,6 +1444,48 @@ mod tests {
         let mut clamped = App::new();
         clamped.apply_doc(huge);
         assert_eq!(clamped.nodes[n].size(), Vec2::new(VU_METER_MAX.x, VU_METER_MIN.y));
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    /// Double-click on `Untitled`: the typed name cleans up, saves `<name>.adauproj` into the
+    /// chosen folder and an existing file is not overwritten until confirmed.
+    #[test]
+    fn naming_a_project_cleans_the_name_and_confirms_overwrite() {
+        let cfg = std::env::temp_dir().join(format!("adau-editor-name-cfg-{}", std::process::id()));
+        std::env::set_var("XDG_CONFIG_HOME", &cfg);
+        let dir = std::env::temp_dir().join(format!("adau-editor-name-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(clean_project_name("  stereotest  "), Some("stereotest".into()));
+        assert_eq!(clean_project_name("stereotest.adauproj"), Some("stereotest".into()));
+        assert_eq!(clean_project_name("STEREOTEST.ADauProj"), Some("STEREOTEST".into()));
+        assert_eq!(clean_project_name("   "), None);
+        assert_eq!(clean_project_name("a/b"), None);
+        assert_eq!(clean_project_name("a:b"), None);
+        assert_eq!(clean_project_name(".."), None);
+
+        let mut app = App::new();
+        app.open_example(2);
+        assert!(app.project_path.is_none(), "an example starts untitled");
+        assert_eq!(app.doc_name(), "Untitled");
+
+        // Naming the untitled project creates the folder if needed and gives it its file name.
+        assert_eq!(app.name_project_into(&dir, "stereotest", false), NameOutcome::Saved);
+        let path = dir.join("stereotest.adauproj");
+        assert_eq!(app.project_path.as_deref(), Some(path.as_path()));
+        assert_eq!(app.doc_name(), "stereotest.adauproj");
+
+        // Existing file: asks first, leaves it untouched, then writes once overwrite is confirmed.
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"keep me").unwrap();
+        let mut other = App::new();
+        other.open_example(2);
+        assert_eq!(other.name_project_into(&dir, "stereotest", false), NameOutcome::Exists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"keep me");
+        assert!(other.project_path.is_none());
+        assert_eq!(other.name_project_into(&dir, "stereotest", true), NameOutcome::Saved);
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(cfg);
     }
 }

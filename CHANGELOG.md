@@ -11,6 +11,26 @@ the GitHub release notes.
 
 ### Added
 
+- **Nommage rapide d'un nouveau projet**: le nom du document est affiché dans la barre supérieure
+  de l'éditeur (`Untitled` tant que le projet n'est pas enregistré, avec l'astérisque des
+  modifications non enregistrées) ; **double-cliquer sur `Untitled`** ouvre un popup « Nommer le
+  projet » (champ nom + Enregistrer / Annuler, touche Entrée) qui enregistre
+  `<nom>.adauproj` dans `~/Documents/BOB-ADAU-DSP` (dossier créé au besoin) ; si le fichier
+  existe déjà, le popup demande de confirmer l'écrasement. Un projet enregistré affiche son nom
+  de fichier (chemin complet en info-bulle).
+- **Export `PARAM ESP` en un clic (JSON + image Self-Boot)**: le bouton `PARAM ESP` (et
+  File ▸ Export PARAM ESP…) écrit désormais en une fois le JSON `<projet>_ESP.json` et l'image
+  Self-Boot `<projet>_ESP.bin` (même compilation : `boot_size` / `boot_crc32` identiques),
+  nommés d'après le fichier `.adauproj` (ex. `stereotest.adauproj` → `stereotest_ESP.json` +
+  `stereotest_ESP.bin`) et déposés dans `~/Documents/BOB-ADAU-DSP` (dossier créé s'il manque) ;
+  si l'un des deux fichiers existe déjà, une confirmation d'écrasement est demandée ; une fois
+  les deux fichiers écrits, un popup confirme leur création, rappelle le dossier
+  `~/Documents/BOB-ADAU-DSP` et indique qu'ils peuvent être ouverts avec BOB-PROG-DSP ; un
+  dialogue de sauvegarde ne s'ouvre que pour un projet non enregistré — le couple est prêt à être
+  importé dans le firmware
+  BOB-PROG-DSP (web : deux téléchargements, le navigateur peut demander d'autoriser les
+  téléchargements multiples). Le JSON est écrit en premier ; un échec du `.bin` est signalé sans
+  supprimer le JSON
 - **Export `PARAM ESP` ▸ métadonnées de l'image Self-Boot**: `bob_dsp_config.json` gagne le mode
   compilateur (`compiler_mode`), la taille exacte de l'image (`boot_size`), son CRC-32 IEEE 802.3
   (`boot_crc32`, `boot_crc32_hex`), et la position du bloc Parameter RAM dans l'image

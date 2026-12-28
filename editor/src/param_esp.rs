@@ -407,4 +407,90 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(cfg);
     }
+
+    #[test]
+    fn param_esp_export_writes_the_json_and_its_paired_boot_image() {
+        let cfg = test_config_dir("param-esp-pair");
+        let dir = std::env::temp_dir().join(format!("adau-editor-param-esp-pair-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        app.open_example(2);
+        app.project_path = Some(dir.join("my_proj.adauproj"));
+        let json_path = dir.join("my_proj_ESP.json");
+        app.param_esp_to_file(json_path.clone());
+        let p = app.last.clone().expect("example compiles");
+
+        // One export → two files named after the `.adauproj`: the JSON plus the self-boot image
+        // from the same compilation, which the JSON's boot_size / boot_crc32 fingerprint.
+        let json = std::fs::read_to_string(&json_path).unwrap();
+        let bin_path = dir.join("my_proj_ESP.bin");
+        let bin = std::fs::read(&bin_path).unwrap();
+        assert_eq!(bin, p.eeprom_image(&app.hw));
+        // The confirmation popup is fed with the pair that was just written.
+        let done = app.esp_done.clone().expect("confirmation popup armed");
+        assert_eq!((done.json, done.bin), (json_path.clone(), bin_path.clone()));
+        assert_eq!(done.bin_len, bin.len());
+        let crc = crc32_ieee(&bin);
+        assert!(json.contains(&format!("\"boot_size\": {}", bin.len())), "{json}");
+        assert!(json.contains(&format!("\"boot_crc32\": {crc}")), "{json}");
+        assert!(json.contains("\"project\": \"my_proj.adauproj\""), "{json}");
+        let names: std::collections::BTreeSet<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["my_proj_ESP.bin".to_string(), "my_proj_ESP.json".to_string()].into());
+        // Exported name of the pair, and a hand-renamed JSON still gets its `_ESP.bin` beside it.
+        assert_eq!(crate::document::esp_boot_path(&json_path), bin_path);
+        assert_eq!(crate::document::esp_boot_path(&dir.join("other.json")), dir.join("other_ESP.bin"));
+        assert_eq!(
+            crate::document::esp_boot_path(&dir.join("stereotest_ESP.json")),
+            dir.join("stereotest_ESP.bin")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    #[test]
+    fn param_esp_export_dir_is_created_and_overwrite_is_confirmed() {
+        let cfg = test_config_dir("param-esp-dir");
+        let root = std::env::temp_dir().join(format!("adau-editor-param-esp-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("BOB-ADAU-DSP");
+        assert!(!dir.exists(), "the export folder does not exist yet");
+        let mut app = App::new();
+        app.open_example(2);
+        app.project_path = Some(root.join("stereotest.adauproj"));
+
+        // Missing folder: created on export, and both files named after the project land in it.
+        app.export_param_esp_into(&dir, "stereotest_ESP.json");
+        let json_path = dir.join("stereotest_ESP.json");
+        let bin_path = dir.join("stereotest_ESP.bin");
+        assert!(app.esp_confirm.is_none());
+        assert!(app.esp_done.is_some(), "confirmation popup armed");
+        let p = app.last.clone().expect("example compiles");
+        assert_eq!(std::fs::read(&bin_path).unwrap(), p.eeprom_image(&app.hw));
+        assert!(std::fs::read_to_string(&json_path)
+            .unwrap()
+            .contains("\"project\": \"stereotest.adauproj\""));
+
+        // Existing files: nothing is written, the JSON path waits for the overwrite confirmation.
+        app.esp_done = None;
+        std::fs::write(&json_path, b"keep me").unwrap();
+        app.export_param_esp_into(&dir, "stereotest_ESP.json");
+        assert_eq!(app.esp_confirm.as_deref(), Some(json_path.as_path()));
+        assert!(app.esp_done.is_none(), "no popup while nothing was written");
+        assert_eq!(std::fs::read(&json_path).unwrap(), b"keep me");
+        // Confirming overwrites the pair again.
+        app.esp_confirm = None;
+        app.param_esp_to_file(json_path.clone());
+        assert!(app.esp_done.is_some(), "confirmation popup armed after overwrite");
+        assert_ne!(std::fs::read(&json_path).unwrap(), b"keep me");
+        assert_eq!(std::fs::read(&bin_path).unwrap(), p.eeprom_image(&app.hw));
+
+        // Default destination is ~/Documents/BOB-ADAU-DSP.
+        assert!(crate::document::esp_export_dir().ends_with("Documents/BOB-ADAU-DSP"));
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(cfg);
+    }
 }
