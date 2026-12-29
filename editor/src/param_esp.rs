@@ -239,6 +239,21 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
             }
         }
     }
+    // Index multiplexer (`DCinputmuxAlg`, `DCinputmuxAlgSlew`, Mux Switch…): on the
+    // panel the chosen input is its select index word (0..N-1, `int28`) — the
+    // web selector's value and bounds. On a pin / hardware selector the wire or
+    // GPIO row chooses: no web selector.
+    if n.index_mux().is_some() && n.mux_mode() == crate::selector::SelectorMode::Panel {
+        let last = n.mux_cases().saturating_sub(1) as u16;
+        let active = n.selector.as_ref().map_or(0, |s| s.active).min(last);
+        out.push(UiParam {
+            name: "select".into(),
+            value: f64::from(active),
+            min: Some(0.0),
+            max: Some(f64::from(last)),
+            unit: None,
+        });
+    }
     out
 }
 
@@ -492,5 +507,36 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(cfg);
+    }
+
+    #[test]
+    fn index_mux_exports_its_selected_input_as_ui_param() {
+        let mut app = App::new();
+        app.add_node(Kind::Cell("DCinputmuxAlg".into()));
+        let i = app.nodes.len() - 1;
+        let cases = app.nodes[i].mux_cases();
+        assert!(cases >= 2, "a fresh DCinputmuxAlg has several inputs: {cases}");
+
+        // Panel selector: the web selector exposes 0..N-1 and the chosen input.
+        {
+            let n = &mut app.nodes[i];
+            n.selector = Some(crate::selector::Selector {
+                mode: crate::selector::SelectorMode::Panel,
+                active: 1,
+                ..Default::default()
+            });
+            n.sanitize_selector();
+        }
+        let ui = ui_params_for(&app.nodes[i]);
+        assert_eq!(ui.len(), 1, "{ui:?}");
+        assert_eq!(ui[0].name, "select");
+        assert_eq!(ui[0].value, 1.0);
+        assert_eq!(ui[0].min, Some(0.0));
+        assert_eq!(ui[0].max, Some((cases - 1) as f64));
+        assert_eq!(ui[0].unit, None);
+
+        // A select pin chooses: no web selector for the mux.
+        app.nodes[i].selector = Some(crate::selector::Selector::pin());
+        assert!(ui_params_for(&app.nodes[i]).is_empty());
     }
 }
