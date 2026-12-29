@@ -1,10 +1,11 @@
 //! Dependency-free vector PDF export of the current schematic (PDF 1.4, A4 landscape).
 //!
-//! The page is built straight from the editor model: white print background, blocks as rounded
-//! rectangles with a category-coloured header band, ports as dots with their short labels, a compact
-//! parameter summary, wires as cubic Bézier curves, and a discreet footer cartouche (project name,
-//! block/wire counts, ADAU1701 Free RAM figures when available). No external crate is involved: the
-//! PDF objects, xref table and content stream are assembled here byte for byte.
+//! The page is built straight from the editor model: white print background, a frame around the
+//! page, the author/licence header line on top, blocks as rounded rectangles with a category-coloured
+//! header band, ports as dots with their short labels, a compact parameter summary, wires as cubic
+//! Bézier curves, and a French title block (cartouche) at the bottom (file name, block/wire counts,
+//! ADAU1701 remaining memory words, creation date and time). No external crate is involved: the PDF
+//! objects, xref table and content stream are assembled here byte for byte.
 
 use super::*;
 use crate::memory::{MemOverflow, MemStats, FREE_SPACE_MAX};
@@ -13,13 +14,19 @@ use sigma100::params;
 /// A4 landscape page, in PDF points (1/72 inch).
 const PAGE_W: f32 = 841.89;
 const PAGE_H: f32 = 595.28;
-/// Page margins (points).
+/// Page frame inset and drawing-area side margins (points).
+const FRAME_MARGIN: f32 = 14.0;
 const MARGIN: f32 = 28.0;
-/// Lower edge of the drawing area, measured from the page bottom (the footer cartouche sits below).
-const CONTENT_BOTTOM: f32 = 46.0;
-/// Footer cartouche separator line and text baseline, measured from the page bottom.
-const FOOTER_LINE_Y: f32 = 38.0;
-const FOOTER_TEXT_Y: f32 = 18.0;
+/// Author / licence line at the top of the page and the rule drawn under it, from the page bottom.
+const HEADER_TEXT: &str = "BOB ADAU DSP : crée par DERO DIDIER , licence MIT";
+const HEADER_TEXT_Y: f32 = PAGE_H - 30.0;
+const HEADER_RULE_Y: f32 = PAGE_H - 37.0;
+/// Top edge of the drawing area (below the header rule), measured from the page bottom.
+const CONTENT_TOP: f32 = HEADER_RULE_Y - 6.0;
+/// Bottom title block (cartouche): height, top edge and the bottom of the drawing area above it.
+const CART_H: f32 = 54.0;
+const CART_TOP: f32 = FRAME_MARGIN + CART_H;
+const CONTENT_BOTTOM: f32 = CART_TOP + 8.0;
 
 /// PDF standard fonts used (WinAnsiEncoding).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -424,10 +431,10 @@ fn fit_map(app: &App, visible: &[usize]) -> Map {
     let bw = (max_x - min_x).max(1.0);
     let bh = (max_y - min_y).max(1.0);
     let avail_w = PAGE_W - 2.0 * MARGIN;
-    let avail_h = PAGE_H - MARGIN - CONTENT_BOTTOM;
+    let avail_h = CONTENT_TOP - CONTENT_BOTTOM;
     let s = ((avail_w / bw).min(avail_h / bh) * 0.98).clamp(0.05, 1.5);
     let ox = MARGIN + (avail_w - bw * s) * 0.5;
-    let oy_top_down = MARGIN + (avail_h - bh * s) * 0.5;
+    let oy_top_down = (PAGE_H - CONTENT_TOP) + (avail_h - bh * s) * 0.5;
     Map { ox, oy: oy_top_down, s, min_x, min_y }
 }
 
@@ -707,32 +714,99 @@ fn draw_block(c: &mut Canvas, n: &Node, map: &Map) {
     }
 }
 
-/// `3 blocks` / `1 block` style count.
-fn count_label(n: usize, word: &str) -> String {
-    if n == 1 {
-        format!("{n} {word}")
-    } else {
-        format!("{n} {word}s")
-    }
+/// Draw the page frame, the centred author / licence header line and the rule under it.
+fn draw_frame(c: &mut Canvas) {
+    c.stroke_rgb([0.22, 0.24, 0.28]);
+    c.stroke_width(1.0);
+    c.move_to(FRAME_MARGIN, FRAME_MARGIN);
+    c.line_to(PAGE_W - FRAME_MARGIN, FRAME_MARGIN);
+    c.line_to(PAGE_W - FRAME_MARGIN, PAGE_H - FRAME_MARGIN);
+    c.line_to(FRAME_MARGIN, PAGE_H - FRAME_MARGIN);
+    c.line("h S");
+    let size = 11.5;
+    let w = text_width(HEADER_TEXT, Font::HelveticaBold, size);
+    c.text(Font::HelveticaBold, size, (PAGE_W - w) * 0.5, HEADER_TEXT_Y, [0.12, 0.14, 0.18], HEADER_TEXT);
+    c.stroke_rgb([0.72, 0.75, 0.79]);
+    c.stroke_width(0.6);
+    c.move_to(FRAME_MARGIN, HEADER_RULE_Y);
+    c.line_to(PAGE_W - FRAME_MARGIN, HEADER_RULE_Y);
+    c.line("S");
 }
 
-/// `Free RAM PRG 984/1024  PAR 1010/1024  DAT 2040/2048` (overflowing resources read `OVER`).
-fn memory_text(stats: Option<MemStats>, overflow: Option<MemOverflow>) -> Option<String> {
-    let stats = stats?;
-    let free = stats.free();
-    let tags = ["PRG", "PAR", "DAT"];
-    let mut parts = Vec::with_capacity(3);
-    for (k, ((&tag, &max), &f)) in tags.iter().zip(FREE_SPACE_MAX.iter()).zip(free.iter()).enumerate() {
-        if overflow.is_some_and(|o| o.index() == k) {
-            parts.push(format!("{tag} OVER"));
-        } else {
-            parts.push(format!("{tag} {f}/{max}"));
+/// Local date and time `(day, month, year, hour, minute)` for the cartouche. Unix builds read the
+/// system clock with `localtime_r`; the browser build uses JavaScript's `Date`; other targets fall
+/// back to UTC.
+fn local_now() -> (u32, u32, u32, u32, u32) {
+    #[cfg(all(unix, not(target_arch = "wasm32")))]
+    {
+        // SAFETY: `localtime_r` only writes the caller-owned `tm`; `time(null)` is always valid.
+        unsafe {
+            let t = libc::time(std::ptr::null_mut());
+            let mut tm: libc::tm = std::mem::zeroed();
+            if t != -1 && !libc::localtime_r(&t, &mut tm).is_null() {
+                return (
+                    tm.tm_mday as u32,
+                    (tm.tm_mon + 1) as u32,
+                    (tm.tm_year + 1900) as u32,
+                    tm.tm_hour as u32,
+                    tm.tm_min as u32,
+                );
+            }
         }
     }
-    Some(format!("Free RAM {}", parts.join("  ")))
+    #[cfg(target_arch = "wasm32")]
+    {
+        let d = js_sys::Date::new_0();
+        return (
+            d.get_date() as u32,
+            d.get_month() + 1,
+            d.get_full_year() as u32,
+            d.get_hours() as u32,
+            d.get_minutes() as u32,
+        );
+    }
+    utc_now()
 }
 
-/// Footer cartouche: project name on the left, counts and Free RAM on the right, under a thin rule.
+/// Current UTC date and time `(day, month, year, hour, minute)` from the system clock.
+fn utc_now() -> (u32, u32, u32, u32, u32) {
+    let secs =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (y, m, d) = civil_from_days((secs / 86_400) as i64);
+    let rem = secs % 86_400;
+    (d, m, y, (rem / 3600) as u32, ((rem % 3600) / 60) as u32)
+}
+
+/// Civil date `(year, month, day)` from days since 1970-01-01 (Howard Hinnant's algorithm).
+fn civil_from_days(z: i64) -> (u32, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (y as u32, m as u32, d as u32)
+}
+
+/// Remaining words of memory `k` (`0` = program PRG, `1` = parameters PAR, `2` = data DAT) as
+/// `"free / max"`, or `"Dépassée"` when that memory overflowed.
+fn remaining_memory(k: usize, stats: Option<MemStats>, overflow: Option<MemOverflow>) -> String {
+    if overflow.is_some_and(|o| o.index() == k) {
+        return "Dépassée".into();
+    }
+    match stats {
+        Some(st) => format!("{} / {}", st.free()[k], FREE_SPACE_MAX[k]),
+        None => "--".into(),
+    }
+}
+
+/// Bottom title block (cartouche) attached to the page frame: two rows of four bordered cells
+/// (labels above values) — file name, block and wire counts, creation date; the three remaining
+/// ADAU1701 memories and the creation time.
 fn draw_cartouche(
     c: &mut Canvas,
     app: &App,
@@ -741,24 +815,68 @@ fn draw_cartouche(
     stats: Option<MemStats>,
     overflow: Option<MemOverflow>,
 ) {
-    c.stroke_rgb([0.72, 0.75, 0.79]);
-    c.stroke_width(0.6);
-    c.move_to(MARGIN, FOOTER_LINE_Y);
-    c.line_to(PAGE_W - MARGIN, FOOTER_LINE_Y);
-    c.line("S");
-    let size = 8.0;
-    let col = [0.30, 0.32, 0.36];
-    let mut right = format!("{}, {}", count_label(block_count, "block"), count_label(wire_count, "wire"));
-    if let Some(ram) = memory_text(stats, overflow) {
-        right.push_str("  |  ");
-        right.push_str(&ram);
+    let (day, month, year, hour, minute) = local_now();
+    let date_text = format!("{day:02}/{month:02}/{year:04}");
+    let time_text = format!("{hour:02}:{minute:02}");
+    let file_name = app.doc_name();
+
+    let x0 = FRAME_MARGIN;
+    let x1 = PAGE_W - FRAME_MARGIN;
+    let mid_y = FRAME_MARGIN + CART_H * 0.5;
+
+    // Grid: outer top rule, mid rule and column separators (the frame closes left/right/bottom).
+    c.stroke_rgb([0.22, 0.24, 0.28]);
+    c.stroke_width(0.8);
+    for y in [CART_TOP, mid_y] {
+        c.move_to(x0, y);
+        c.line_to(x1, y);
+        c.line("S");
     }
-    let right_w = text_width(&right, Font::Courier, size);
-    let rx = PAGE_W - MARGIN - right_w.min(PAGE_W - 2.0 * MARGIN);
-    c.text(Font::Courier, size, rx, FOOTER_TEXT_Y, col, &right);
-    let left_max = (rx - 12.0 - MARGIN).max(0.0);
-    let left = truncate_to(&format!("{}  -  BOB-ADAU-DSP", app.doc_name()), Font::Courier, size, left_max);
-    c.text(Font::Courier, size, MARGIN, FOOTER_TEXT_Y, col, &left);
+    let fracs = [0.36, 0.20, 0.22, 0.22];
+    let widths: Vec<f32> = fracs.iter().map(|f| (x1 - x0) * f).collect();
+    let mut xs = Vec::with_capacity(4);
+    let mut cursor = x0;
+    for w in &widths {
+        xs.push(cursor);
+        cursor += w;
+    }
+    for &x in &xs[1..] {
+        c.move_to(x, FRAME_MARGIN);
+        c.line_to(x, CART_TOP);
+        c.line("S");
+    }
+
+    let rows: [[(String, String); 4]; 2] = [
+        [
+            ("Nom du fichier".into(), file_name),
+            ("Nombre de blocs".into(), block_count.to_string()),
+            ("Nombre de branchements".into(), wire_count.to_string()),
+            ("Date de création".into(), date_text),
+        ],
+        [
+            ("Mémoire programme restante".into(), remaining_memory(0, stats, overflow)),
+            ("Mémoire paramètres restante".into(), remaining_memory(1, stats, overflow)),
+            ("Mémoire données restante".into(), remaining_memory(2, stats, overflow)),
+            ("Heure de création".into(), time_text),
+        ],
+    ];
+    let label_size = 6.0;
+    let value_size = 8.5;
+    let pad = 5.0;
+    for (r, row) in rows.iter().enumerate() {
+        let row_y = if r == 0 { mid_y } else { FRAME_MARGIN };
+        let row_h = CART_H * 0.5;
+        let label_y = row_y + row_h - 10.5;
+        let value_y = row_y + 6.5;
+        for (k, (label, value)) in row.iter().enumerate() {
+            let max_w = (widths[k] - 2.0 * pad).max(0.0);
+            let lx = xs[k] + pad;
+            let label = truncate_to(label, Font::Helvetica, label_size, max_w);
+            c.text(Font::Helvetica, label_size, lx, label_y, [0.42, 0.45, 0.50], &label);
+            let value = truncate_to(value, Font::HelveticaBold, value_size, max_w);
+            c.text(Font::HelveticaBold, value_size, lx, value_y, [0.12, 0.14, 0.18], &value);
+        }
+    }
 }
 
 /// Assemble the PDF 1.4 file: objects, exact byte-offset xref table, trailer, `%%EOF`.
@@ -821,9 +939,10 @@ pub(crate) fn pdf_bytes(app: &App, stats: Option<MemStats>, overflow: Option<Mem
     let visible: Vec<usize> = (0..app.nodes.len()).filter(|&i| app.in_scope(i)).collect();
     let wires: Vec<&Wire> = app.wires.iter().filter(|w| wire_visible(app, w)).collect();
     let mut c = Canvas::default();
-    // Printable white page background.
+    // Printable white page background, then the page frame and author / licence header.
     c.fill_rgb([1.0, 1.0, 1.0]);
     c.line(&format!("0 0 {} {} re f", num(PAGE_W), num(PAGE_H)));
+    draw_frame(&mut c);
     if visible.is_empty() {
         let size = 14.0;
         let msg = "Empty schematic";
@@ -910,7 +1029,24 @@ mod tests {
         let empty = pdf_bytes(&app, None, None);
         check_pdf(&empty);
         assert!(find(&empty, b"Empty schematic").is_some());
-        assert!(find(&empty, b"0 blocks, 0 wires").is_some());
+        // Page frame (14 pt inset) + top author/licence line (WinAnsi byte for 'é') + cartouche labels.
+        assert!(
+            find(&empty, b"14 14 m\n827.89 14 l\n827.89 581.28 l\n14 581.28 l\nh S\n").is_some(),
+            "frame"
+        );
+        assert!(
+            find(&empty, b"BOB ADAU DSP : cr\xE9e par DERO DIDIER , licence MIT").is_some(),
+            "header line"
+        );
+        assert!(find(&empty, b"Nom du fichier").is_some());
+        assert!(find(&empty, b"Nombre de blocs").is_some());
+        assert!(find(&empty, b"Nombre de branchements").is_some());
+        assert!(find(&empty, b"Date de cr\xE9ation").is_some());
+        assert!(find(&empty, b"Heure de cr\xE9ation").is_some());
+        assert!(find(&empty, b"M\xE9moire programme restante").is_some());
+        assert!(find(&empty, b"M\xE9moire param\xE8tres restante").is_some());
+        assert!(find(&empty, b"M\xE9moire donn\xE9es restante").is_some());
+        assert!(find(&empty, b"Untitled").is_some(), "default file name in the cartouche");
 
         // Minimal In -> EQ -> Out schematic.
         app.add_node_at(Kind::In { mode: InMode::I2s }, Pos2::new(40.0, 60.0));
@@ -927,8 +1063,10 @@ mod tests {
         let bytes = pdf_bytes(&app, Some(stats), None);
         check_pdf(&bytes);
 
-        assert!(find(&bytes, b"3 blocks, 2 wires").is_some());
-        assert!(find(&bytes, b"Free RAM PRG 984/1024  PAR 1010/1024  DAT 2040/2048").is_some());
+        // Counts and remaining memories fill the cartouche cells.
+        assert!(find(&bytes, b"984 / 1024").is_some(), "PRG remaining");
+        assert!(find(&bytes, b"1010 / 1024").is_some(), "PAR remaining");
+        assert!(find(&bytes, b"2040 / 2048").is_some(), "DAT remaining");
         // Escaped literal string: parens, backslash and the WinAnsi byte for 'é'.
         assert!(find(&bytes, b"EQ \\(test\\) \\\\ caf\xE9").is_some());
         // Vector drawing: Bézier wire curves, filled header bands and text.
@@ -940,10 +1078,17 @@ mod tests {
         assert!(find(content, b" Tj ET\n").is_some(), "block titles / params use text");
         assert!(find(content, b"0 0 841.89 595.28 re f\n").is_some(), "white page background");
 
-        // Overflowing resources read OVER in the cartouche.
+        // Overflowing resources read « Dépassée » in the cartouche.
         let over = pdf_bytes(&app, Some(stats), Some(MemOverflow::Data));
         check_pdf(&over);
-        assert!(find(&over, b"DAT OVER").is_some());
+        assert!(find(&over, b"D\xE9pass\xE9e").is_some());
+        assert!(find(&over, b"2040 / 2048").is_none(), "overflowing DAT hides its word count");
+
+        // Pure date conversion used by the UTC fallback.
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(11_017), (2000, 3, 1));
+        assert_eq!(civil_from_days(19_782), (2024, 2, 29));
+        assert_eq!(civil_from_days(20_816), (2026, 12, 29));
 
         let _ = std::fs::remove_dir_all(cfg);
     }
