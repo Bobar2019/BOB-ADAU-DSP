@@ -765,10 +765,14 @@ fn local_now() -> (u32, u32, u32, u32, u32) {
             d.get_minutes() as u32,
         );
     }
-    utc_now()
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        utc_now()
+    }
 }
 
 /// Current UTC date and time `(day, month, year, hour, minute)` from the system clock.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn utc_now() -> (u32, u32, u32, u32, u32) {
     let secs =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -778,6 +782,7 @@ fn utc_now() -> (u32, u32, u32, u32, u32) {
 }
 
 /// Civil date `(year, month, day)` from days since 1970-01-01 (Howard Hinnant's algorithm).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn civil_from_days(z: i64) -> (u32, u32, u32) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;

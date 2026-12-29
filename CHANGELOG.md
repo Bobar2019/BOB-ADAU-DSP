@@ -9,6 +9,8 @@ the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
 ### Added
 
 - **Nommage rapide d'un nouveau projet**: le nom du document est affiché dans la barre supérieure
@@ -50,6 +52,14 @@ the GitHub release notes.
 - **Window size remembered**: resizing the main window is saved to `ui.txt` (`window.size=WxH`, in
   whole logical points, once the size settles or on exit) and the window reopens at that size;
   sizes below 480 × 320 are raised to that minimum and the window is kept within the display
+- **Export PDF**: la page est encadrée et porte en haut la ligne « BOB ADAU DSP : crée par DERO
+  DIDIER , licence MIT » ; en bas, un cartouche en français donne le nom du fichier, le nombre de
+  blocs et de branchements, les trois mémoires ADAU1701 restantes (programme, paramètres, données),
+  la date et l'heure de création
+- **Export `PARAM ESP` ▸ sélecteurs de mux**: les multiplexeurs index en mode Panel exposent dans
+  `ui_params` l'index `select` (`value`, `min`, `max`) et ses `options` (libellés des entrées
+  renommées dans l'éditeur, dans l'ordre des index) pour le widget `select` de BOB-PROG-DSP ;
+  `docs/PARAM-ESP-FORMAT.md` documente le champ `options`
 
 ### Changed
 
@@ -160,5 +170,6 @@ Tested against mocks and the simulator, not yet confirmed on real hardware:
 - Windows: no console window; start-up retries without multisampling when no matching OpenGL
   configuration exists
 
-[Unreleased]: https://github.com/maximeborges/adau-editor/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/maximeborges/adau-editor/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Bar2019/BOB-ADAU-DSP/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Bar2019/BOB-ADAU-DSP/releases/tag/v0.1.1
+[0.1.0]: https://github.com/Bar2019/BOB-ADAU-DSP/releases/tag/v0.1.0
