@@ -117,6 +117,7 @@ libellés, bornes et unités des widgets ; ne contient **pas** d'adresse.
 | `value` | nombre | toujours | Valeur courante au moment de l'export (unités humaines). |
 | `min`, `max` | nombres | optionnels | Bornes du widget ; omis si le paramètre n'est pas borné (ex. `Freq`/`Gain`/`Q` d'un EQ SigmaStudio ou `Corner …` d'un crossover de l'éditeur ; les contrôles natifs et les champs de réglage exportent toujours leurs bornes). |
 | `unit` | chaîne | optionnel | Unité (`"dB"`, `"Hz"`, `"dB/s"`, …) ; omis pour les valeurs sans dimension (Q, index). |
+| `options` | tableau de chaînes | optionnel | Noms d'affichage des valeurs autorisées, dans l'ordre des index (`select` : les libellés des entrées du multiplexeur renommées dans l'éditeur, ex. `["Casque", "Input 2", "HP", "Sub"]`). Omis tant que toutes les entrées gardent leur nom par défaut. |
 
 #### `params[]`
 
@@ -410,7 +411,8 @@ un sélecteur d'entrée (`int28`), un mute (`toggle`), un VU-mètre RMS et une s
           "name": "select",
           "value": 0.0,
           "min": 0.0,
-          "max": 1.0
+          "max": 1.0,
+          "options": ["ADC", "SDIN0"]
         }
       ],
       "params": [
@@ -497,7 +499,7 @@ Notes sur l'exemple :
 | `toggle` | Interrupteur / case à cocher | `ui_params` (`value` 0/1) | Écrire `0.0` ou `1.0` en `5.23` (`0x00000000` / `0x00800000`) sur le `param` associé. |
 | `eq` | Courbe / banc de curseurs par bande (fréquence, gain, Q) | `ui_params` par bande (`Band N Frequency/Boost/Width/Gain` pour l'EQ natif, `Freq`/`Gain`/`Q` pour un EQ SigmaStudio) + `params[]` (coefficients biquad) | Recalculer les coefficients biquad (RBJ) depuis `freq/gain/Q`, puis SafeLoad des 5 coefficients d'un même biquad dans **un seul transfert** (jamais coupé). |
 | `crossover` | Curseurs de fréquences de coupure (Low / Mid Low / Mid High / High) + pente/type | `ui_params` (`Corner …` en Hz) + `params[]` | Recalculer les biquads LP/HP (Butterworth/Linkwitz-Riley selon le type du bloc), SafeLoad par biquad complet (≤ 5 mots). |
-| `select` | Liste déroulante `<select>` ou boutons radio | `ui_params` (index `0..N-1`) | Encoder l'index en `int28` (mot 32 bits big-endian = entier), SafeLoad sur le `param` `int28`. |
+| `select` | Liste déroulante `<select>` ou boutons radio | `ui_params` (index `0..N-1`, libellés `options[]` s'ils sont présents) | Encoder l'index en `int28` (mot 32 bits big-endian = entier), SafeLoad sur le `param` `int28`. |
 | `numeric` | Champ numérique / curseur entier | `ui_params` (`min`, `max`, `unit`) + `params[]` | Selon `params[].format` : `5.23` (valeur réelle) ou `int28` (entier), SafeLoad. |
 | `params` | Formulaire générique généré depuis `params[]` (un champ par registre, libellé `name`, valeur initiale `default_value`) | `params[]` uniquement | Écrire chaque mot modifié (format indiqué) via SafeLoad ; utile pour les blocs sans sémantique métier dédiée (delay, VU-mètre, blocs internes). |
 

@@ -95,6 +95,10 @@ pub struct UiParam {
     pub max: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
+    /// Display names of the allowed values (`select` widget: the multiplexer's input labels,
+    /// in index order). Omitted when every input keeps its default name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
 }
 
 /// How a parameter-RAM word is encoded.
@@ -427,6 +431,7 @@ mod tests {
                     min: Some(-60.0),
                     max: Some(12.0),
                     unit: Some("dB".into()),
+                    options: Vec::new(),
                 }],
                 params: vec![ParamRef { name: pname, addr: paddr, format: ParamFormat::Q5_23 }],
                 cells: Vec::new(),

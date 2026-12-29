@@ -142,6 +142,7 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                 min: Some(c.min),
                 max: Some(c.max),
                 unit: c.unit.map(str::to_string),
+                options: Vec::new(),
             });
         }
         for (k, s) in gen.settings().iter().enumerate() {
@@ -158,7 +159,14 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                     (Some(0.0), Some(o.len().saturating_sub(1) as f64))
                 }
             };
-            out.push(UiParam { name: s.label.clone(), value: f64::from(v), min, max, unit: None });
+            out.push(UiParam {
+                name: s.label.clone(),
+                value: f64::from(v),
+                min,
+                max,
+                unit: None,
+                options: Vec::new(),
+            });
         }
         return out;
     }
@@ -172,6 +180,7 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                 min: None,
                 max: None,
                 unit: Some("Hz".into()),
+                options: Vec::new(),
             });
             out.push(UiParam {
                 name: format!("{tag}Gain"),
@@ -179,8 +188,16 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                 min: None,
                 max: None,
                 unit: Some("dB".into()),
+                options: Vec::new(),
             });
-            out.push(UiParam { name: format!("{tag}Q"), value: b.q, min: None, max: None, unit: None });
+            out.push(UiParam {
+                name: format!("{tag}Q"),
+                value: b.q,
+                min: None,
+                max: None,
+                unit: None,
+                options: Vec::new(),
+            });
         }
         return out;
     }
@@ -191,6 +208,7 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
             min: None,
             max: None,
             unit: Some("Hz".into()),
+            options: Vec::new(),
         });
         if designs::fo_uses_gain(d.kind) {
             out.push(UiParam {
@@ -199,6 +217,7 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                 min: None,
                 max: None,
                 unit: Some("dB".into()),
+                options: Vec::new(),
             });
         }
         return out;
@@ -217,6 +236,7 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                 min: None,
                 max: None,
                 unit: Some("Hz".into()),
+                options: Vec::new(),
             });
         }
         return out;
@@ -235,6 +255,7 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
                     min: Some(c.min),
                     max: Some(c.max),
                     unit: c.unit.clone(),
+                    options: Vec::new(),
                 });
             }
         }
@@ -244,14 +265,21 @@ fn ui_params_for(n: &Node) -> Vec<UiParam> {
     // web selector's value and bounds. On a pin / hardware selector the wire or
     // GPIO row chooses: no web selector.
     if n.index_mux().is_some() && n.mux_mode() == crate::selector::SelectorMode::Panel {
-        let last = n.mux_cases().saturating_sub(1) as u16;
+        let cases = n.mux_cases();
+        let last = cases.saturating_sub(1) as u16;
         let active = n.selector.as_ref().map_or(0, |s| s.active).min(last);
+        // Input labels renamed in the editor (Properties ▸ inputs); left empty when the
+        // multiplexer still uses its default "Input k" names so the web UI keeps its own wording.
+        let named = (0..cases).any(|k| n.input_labels.get(k).is_some_and(|l| !l.trim().is_empty()));
+        let options: Vec<String> =
+            if named { (0..cases).map(|k| n.mux_input_name(k)).collect() } else { Vec::new() };
         out.push(UiParam {
             name: "select".into(),
             value: f64::from(active),
             min: Some(0.0),
             max: Some(f64::from(last)),
             unit: None,
+            options,
         });
     }
     out
@@ -534,6 +562,15 @@ mod tests {
         assert_eq!(ui[0].min, Some(0.0));
         assert_eq!(ui[0].max, Some((cases - 1) as f64));
         assert_eq!(ui[0].unit, None);
+        assert!(ui[0].options.is_empty(), "default input names are not exported");
+
+        // Renamed inputs travel with the select ui_param, in index order; unnamed ones keep
+        // the editor's default "Input k" label.
+        app.nodes[i].input_labels = vec!["Casque".into(), String::new()];
+        let ui = ui_params_for(&app.nodes[i]);
+        let mut expect: Vec<String> = (0..cases).map(|k| format!("Input {}", k + 1)).collect();
+        expect[0] = "Casque".into();
+        assert_eq!(ui[0].options, expect);
 
         // A select pin chooses: no web selector for the mux.
         app.nodes[i].selector = Some(crate::selector::Selector::pin());
